@@ -265,6 +265,9 @@ Blood's cryptography is unaudited.
 | Feature | Read | Write | Test |
 |---|---|---|---|
 | Column values and nulls, by row group | yes | yes | [every parquet-testing file decodes to the recorded values](fixture_tests.blood)<br>[files are written and read piece by piece](io/file_tests.blood) |
+| Dictionary codes, including mixed encodings | yes | n/a | [codes stand for the same values in every test file](reader/codes_tests.blood)<br>[codes cover values outside the dictionary and dictionaries that repeat an entry](reader/codes_tests.blood) |
+| Statistics and filters on supported scalar leaves | yes | n/a | [the query functions agree with the values in every encoding and codec](reader/query_tests.blood)<br>[the flat columns of a nested file can be queried](reader/query_tests.blood) |
+| Refusing invalid encodings and rolling back a failed row group | n/a | yes | [an encoding that a column can't use is refused before anything is written](writer/writer_tests.blood)<br>[a row group that fails to write leaves nothing behind](writer/writer_tests.blood) |
 | Batched reads | yes | n/a | [batches and fetched columns match whole columns in every test file](reader/fetch_tests.blood) |
 | Reading select columns only | yes | n/a | [projection reads only the named fields](fixture_tests.blood) |
 | Row selection | yes | n/a | [a row selection returns the same rows as a full read](fixture_tests.blood)<br>[batches and fetched columns match whole columns in every test file](reader/fetch_tests.blood) |

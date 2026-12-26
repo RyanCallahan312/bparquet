@@ -62,7 +62,8 @@ blood pkg add github:RyanCallahan312/bparquet@v0.3.0 --path pkg/parquet/io --nam
 blood pkg add github:RyanCallahan312/bparquet@v0.3.0 --path pkg/parquet/arrow --name parquet.arrow
 ```
 
-Only the first is required. This reads the prices of one region and skips the parts of the file that can't match:
+The core package works on bytes. Add `parquet.io` for the file example below, or `parquet.arrow` for Arrow batches.
+This reads the prices of one region and skips the parts of the file that can't match:
 
 ```blood
 /// Prices of one region. Statistics, page indexes and bloom filters skip what can't match.
@@ -86,12 +87,23 @@ fn prices_in(path: str, name: str) -> Vec<f64> needs { std.sys.Fs } fails { std.
 `parquet`, `arrow` and `brotli` keep the names they have in Blood, so a project can't use these versions and
 Blood's own at the same time.
 
+### What's new in v0.3.0
+
+- Read a column as a dictionary and codes with `read_column_codes`. Use `validity()` and `padded_values()` to line up nulls with values.
+- Read DuckDB's wide `INT32` deltas. Query booleans and scalar fields in nested files across all codecs and encodings. The [query guide](pkg/parquet/README.md#query-functions) lists supported types and nesting limits.
+- Retry a failed row group without keeping partial output. The writer rejects incompatible column encodings when you create it.
+
+**Updating from v0.2.0:** use Blood 0.0.24. Exhaustive matches on `PredValue` need `.Bool`, and
+`ColStatsResult` literals need `has_bool`, `min_bool` and `max_bool`. Direct callers of the Brotli
+encoder now use `compress_into(src, mut out)` without `CompressScratch`.
+
 ## Evidence
 
 - **Tests:** `blood test` runs all 257. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 4,440 corrupted files caused no crash, no hang and no runaway memory use.
+  A separate run exercised the query and dictionary readers on 215 files and 85,785 mutated copies without a crash.
 - **Speed:** see [Benchmarks](#benchmarks).
 
 ## Benchmarks
@@ -203,7 +215,9 @@ bold marks the fastest.
 
 Each figure is the fastest of 16 runs, one column at a time, with the libraries taking turns. Other programs were using
 the machine. In the runs just before and after, bparquet's totals stayed within 3% and the others' within 7%. Versions: Blood 0.0.23,
-PyArrow 27.0.0, Polars 2.2.0 and DuckDB 2.0.1, on 2026-12-25.
+PyArrow 27.0.0, Polars 2.2.0 and DuckDB 2.0.1, on 2026-12-25. The table is from `v0.2.0`. In a separate single-pass
+`--time` comparison, `v0.3.0` built with Blood 0.0.24 retired 1–6% fewer instructions across the three codecs.
+That comparison measures work, not elapsed time.
 
 The comparison isn't exact. bparquet and PyArrow write page indexes, checksums and pages of at most 20,000 rows, while Polars and DuckDB use
 their defaults apart from the codec, its level in Polars (Zstandard 1) and the row group size. DuckDB reads and writes real files, and the others use memory. Each
@@ -216,8 +230,8 @@ uv run --python 3.13 bench/compare.py ./bparquet
 
 ### Against Blood's own `parquet`
 
-The query functions that Blood `v0.0.23` already has run at the same speed here. These are totals in milliseconds for files of
-4 million rows, measured with `v0.1.0` of this repository (`v0.2.0` runs the same number of instructions), from [bench/query](bench/query/main.blood) built against each version:
+The following historical timings compare Blood `v0.0.23` with bparquet `v0.1.0`, in milliseconds for 4 million rows.
+Both use the [same query benchmark](https://github.com/RyanCallahan312/bparquet/blob/v0.2.0/bench/query/main.blood):
 
 | Function | Columns | Uncompressed: `v0.0.23` | Here | Snappy: `v0.0.23` | Here |
 |---|---|---|---|---|---|
@@ -228,6 +242,18 @@ The query functions that Blood `v0.0.23` already has run at the same speed here.
 One column stands out: statistics for `region`, a string column with a dictionary, took 3.4 ms instead of 2.6 without compression, and 3.1
 instead of 2.5 with Snappy. A program that runs only that query takes the same time with both versions and executes 0.2% more
 instructions here, so the likely cause is how the benchmark program is laid out in memory rather than extra work.
+
+I repeated the comparison on Blood 0.0.24 with its own `parquet` package and bparquet `v0.3.0`.
+With the same query-only program (eight repetitions, two runs per build in reverse order), mean retired
+instructions were within 0.5% for both files: 10.01 vs 10.05 billion uncompressed, 19.49 vs 19.57 billion
+with Snappy. Elapsed times varied under load.
+
+### When to read codes
+
+[bench/query](bench/query/main.blood) also times reading a text column and counting how often each code occurs.
+For 4 million rows, reading and counting 50 region names by code took 2.9 ms, compared with 5.5 ms just to
+read the strings. For nearly unique user names, building the dictionary cost much more: 288 ms versus 7.1 ms.
+Use `read_column` for that case.
 
 ## Limits
 
@@ -244,7 +270,7 @@ what's new:
 
 | Package | Change |
 |---|---|
-| `pkg/parquet` | The rest of the format. The existing query functions keep their API. |
+| `pkg/parquet` | The rest of the format. Existing query function signatures are preserved. |
 | `pkg/parquet/io`, `pkg/parquet/arrow` | New: files on disk, and Arrow record batches |
 | `pkg/arrow` | Half floats, intervals, maps, and 32-, 64- and 256-bit decimals |
 | `pkg/brotli` | An encoder |
@@ -252,12 +278,12 @@ what's new:
 | `pkg/aes` | Only needed outside Blood, and not meant to be merged |
 | `apps/bparquet` | The command-line tool |
 
-To merge it, use the
-[`parquet-complete` branch](https://github.com/anomalyco/blood/compare/dev...RyanCallahan312:blood:parquet-complete)
-instead of this repository. It has the same work rebased onto `dev`, with AES-192 and AES-CTR added to `std.crypto` in
-place of `pkg/aes`.
+For review, start with the [two-file DuckDB fix](https://github.com/RyanCallahan312/blood/pull/3) or the
+[index of all 15 stacked PRs](https://github.com/RyanCallahan312/blood/pull/2) on the fork. The
+[full diff](https://github.com/RyanCallahan312/blood/compare/3933fa0983e784924c031f257abf0c252341f927...8eb2b6587258702ca24d6566105bd6e112889fac) is based on Blood's
+`dev` at `3933fa098` and uses AES-192 and AES-CTR in `std.crypto` in place of the standalone `pkg/aes`.
 
-This was written with AI assistance (Claude Code).
+AI assistance: Claude Code and GPT-6.3 Astra.
 
 ## License
 

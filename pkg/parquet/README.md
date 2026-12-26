@@ -81,17 +81,20 @@ These take the file as bytes. Those that start with `fetch_`, along with `find_r
 `parquet.io.FileReader` does this for files on disk, and also follows chunks that a `_metadata` file places in
 other files.
 
-`Column` keeps nulls out of its values: a definition level below `max_def` marks an absent one. To work row by
-row instead, `Column.validity` returns a flag for each row, and `Column.padded_values` puts a zero or an empty
-string where the nulls are.
+A `Column` stores only present values. `validity()` marks which slots are present; `padded_values()` fills
+the missing slots with zero, false or empty bytes. A slot is a row unless the column is repeated. For a list
+or map, use the repetition levels to find row boundaries, or use `read_table` for assembled rows.
 
-`read_column_codes` suits grouping and joining on text that repeats. It returns every distinct value once, with
-the rows as indexes into them, so strings don't have to be built or compared for each row. It works on any
-column, but only a dictionary in the file makes it fast. Of 4 million rows, reading 50 region names as codes and
-counting each took half as long as reading the strings, while names that hardly repeat took 288 ms instead of 7.
+`read_column_codes` returns a dictionary for one column of one row group and an `INT32` code for each
+present value. Use `result.codes.validity()` and `result.codes.padded_values().i32s` for aligned slots.
+Check validity first: code zero also refers to the first dictionary entry. Codes are local to the result;
+compare dictionary values before combining codes from different row groups. Duplicate entries are merged
+and values from non-dictionary pages get codes too.
 
-An annotation
-such as `DECIMAL` or `TIMESTAMP` is reported on the leaf but doesn't change the values, which stay in their
+This helps most when a file uses a dictionary. In 4 million rows, reading 50 region names as codes and
+counting each took half as long as reading the strings. Nearly unique names took 288 ms instead of 7.
+
+An annotation such as `DECIMAL` or `TIMESTAMP` is reported on the leaf but doesn't change the values, which stay in their
 physical type. `parquet.arrow` does convert them.
 
 ### Writing
@@ -107,8 +110,11 @@ page indexes. It drops a dictionary when nearly all values are distinct.
 
 ### Query functions
 
-These run faster than decoding whole columns. They work on columns of `BOOLEAN`, `INT32`, `INT64`, `DOUBLE` and
-`BYTE_ARRAY` that hold at most one value in each row:
+These scan `BOOLEAN`, `INT32`, `INT64`, `DOUBLE` and `BYTE_ARRAY` columns without building whole columns.
+Use a dotted path such as `address.city` for a leaf inside a struct. A leaf must have no repeated fields and
+at most one optional field along its path (`max_rep == 0`, `max_def <= 1`).
+
+In this example, both `region` and `price` are integer columns.
 
 ```blood
 fn sum_price_for_region(file: [u8], region_id: i64) -> parquet.FilterSumResult fails { parquet.Error } {
