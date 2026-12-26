@@ -1,0 +1,42 @@
+/// EARLY PRE-ALPHA and UNAUDITED. Do not use in production.
+///
+/// AES in counter mode (NIST SP 800-38A §6.5) for AES-128, AES-192 and AES-256. Counter mode hides
+/// data but doesn't detect changes to it: prefer [[GcmKey]] unless a file format asks for this.
+namespace aes
+
+/// XOR `src` with the AES-CTR keystream into `dst[0..src.len]`. The same call encrypts and decrypts.
+/// `iv` is the first counter block, counted up as one 128-bit big-endian number. Fails unless `key` is
+/// 16, 24 or 32 bytes. Never encrypt two messages with the same key and overlapping counter blocks.
+pub fn ctr_xor(key: [u8], iv: [u8; 16], src: [u8], mut dst: [u8]) fails { std.crypto.AeadError } requires dst.len >= src.len {
+    if !aes_key_len_ok(key.len) { fail std.crypto.AeadError.InvalidKeyLength }
+    let planes: [u8; 3840] = [0; 3840]
+    let batch: [u8; 256] = [0; 256]
+    defer {
+        std.mem.volatile_zero(mut batch)
+        std.mem.volatile_zero(mut planes)
+    }
+    let rounds: u64 = aes_expand(key, mut planes)
+    let ctr: [u8; 16] = iv
+    let at: u64 = 0
+    while at < src.len {
+        for i in 0..16u64 {
+            for k in 0..16u64 { batch[16 * i + k] = ctr[k] }
+            count_up(mut ctr)
+        }
+        aes_encrypt(planes, rounds, mut batch)
+        let n: u64 = std.num.min<u64>(256, src.len - at)
+        for k in 0..n { dst[at + k] = src[at + k] ^ batch[k] }
+        at += n
+    }
+}
+
+/// Add one to a 128-bit big-endian counter, which wraps.
+@inline
+priv fn count_up(mut ctr: [u8; 16]) {
+    let i: u64 = 16
+    while i > 0 {
+        i -= 1
+        ctr[i] = ctr[i].wrapping_add(1)
+        if ctr[i] != 0 { break }
+    }
+}

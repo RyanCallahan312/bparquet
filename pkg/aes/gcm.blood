@@ -1,0 +1,116 @@
+/// EARLY PRE-ALPHA and UNAUDITED. Do not use in production.
+///
+/// AES-GCM (NIST SP 800-38D) with 96-bit nonces and 128-bit tags. 128 and 256-bit keys go to
+/// `std.crypto`, which uses the processor's AES instructions. 192-bit keys use the code in this package.
+namespace aes
+
+/// An AES-GCM key of 16, 24 or 32 bytes.
+pub struct GcmKey {
+    /// `None` for a 192-bit key, which `std.crypto` doesn't take.
+    priv native: Option<std.crypto.AesGcmKey>,
+    priv key192: Vec<u8>,
+}
+
+/// Fails with `InvalidKeyLength` unless `key` is 16, 24 or 32 bytes.
+pub fn GcmKey.new(key: [u8]) -> GcmKey fails { std.crypto.AeadError } {
+    if key.len == AES192_KEY_LEN {
+        let own: Vec<u8> = []
+        own.push_bytes(key)
+        return GcmKey { native: .None, key192: move own }
+    }
+    GcmKey { native: .Some(std.crypto.AesGcmKey.new(key)?), key192: [] }
+}
+
+/// Append the ciphertext and its 16-byte tag to `out`. `nonce` is 12 bytes. Never use a nonce twice with
+/// the same key: one repeat breaks the encryption.
+pub fn GcmKey.seal(k: GcmKey, nonce: [u8], aad: [u8], plain: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    if k.native is .Some(native) { return native.seal(nonce, aad, plain, mut out)? }
+    if nonce.len != std.crypto.AEAD_NONCE_LEN { fail std.crypto.AeadError.InvalidNonceLength }
+    if aad.len > std.crypto.AES_GCM_MAX_AAD || plain.len > std.crypto.AES_GCM_MAX_LEN { fail std.crypto.AeadError.InputTooLong }
+    let cipher: Vec<u8> = Vec.filled(plain.len, 0)
+    ctr_xor(k.key192, counter_block(nonce, 2), plain, mut cipher)?
+    let tag = tag192(k.key192, nonce, aad, cipher)?
+    out.push_bytes(cipher)
+    out.push_bytes(tag)
+}
+
+/// Check the tag at the end of `sealed`, then append the plaintext to `out`. Fails with `BadTag` and
+/// leaves `out` alone when the key, nonce, `aad` or data don't match.
+pub fn GcmKey.open(k: GcmKey, nonce: [u8], aad: [u8], sealed: [u8], mut out: std.bytes.Bytes) fails { std.crypto.AeadError } {
+    if k.native is .Some(native) { return native.open(nonce, aad, sealed, mut out)? }
+    if nonce.len != std.crypto.AEAD_NONCE_LEN { fail std.crypto.AeadError.InvalidNonceLength }
+    if sealed.len < std.crypto.AEAD_TAG_LEN { fail std.crypto.AeadError.BadTag }
+    let n: u64 = sealed.len - std.crypto.AEAD_TAG_LEN
+    if aad.len > std.crypto.AES_GCM_MAX_AAD || n > std.crypto.AES_GCM_MAX_LEN { fail std.crypto.AeadError.InputTooLong }
+    if !std.crypto.ct_eq(tag192(k.key192, nonce, aad, sealed[0..n])?, sealed[n..sealed.len]) { fail std.crypto.AeadError.BadTag }
+    let plain: Vec<u8> = Vec.filled(n, 0)
+    ctr_xor(k.key192, counter_block(nonce, 2), sealed[0..n], mut plain)?
+    out.push_bytes(plain)
+}
+
+priv fn counter_block(nonce: [u8], counter: u32) -> [u8; 16] requires nonce.len == 12 {
+    let iv: [u8; 16] = [0; 16]
+    for i in 0..12u64 { iv[i] = nonce[i] }
+    std.bytes.store_u32_be_slice(mut iv, 12, counter)
+    iv
+}
+
+/// SP 800-38D §7.1: GHASH of `aad`, `cipher` and their lengths, encrypted with counter block 1.
+priv fn tag192(key: [u8], nonce: [u8], aad: [u8], cipher: [u8]) -> [u8; 16] fails { std.crypto.AeadError } {
+    let zero: [u8; 16] = [0; 16]
+    let h: [u8; 16] = [0; 16]
+    defer std.mem.volatile_zero(mut h)
+    ctr_xor(key, zero, zero, mut h)?
+    let g = Ghash { h_hi: std.bytes.load_u64_be(h, 0), h_lo: std.bytes.load_u64_be(h, 8), hi: 0, lo: 0 }
+    g.absorb(aad)
+    g.absorb(cipher)
+    g.mix(aad.len * 8, cipher.len * 8)
+    let sum: [u8; 16] = [0; 16]
+    std.bytes.store_u64_be_slice(mut sum, 0, g.hi)
+    std.bytes.store_u64_be_slice(mut sum, 8, g.lo)
+    let tag: [u8; 16] = [0; 16]
+    ctr_xor(key, counter_block(nonce, 1), sum, mut tag)?
+    tag
+}
+
+/// GHASH (SP 800-38D §6.4), one bit at a time and without branches or lookups that depend on data.
+priv struct Ghash {
+    priv h_hi: u64,
+    priv h_lo: u64,
+    priv hi: u64,
+    priv lo: u64,
+}
+
+/// Mix in `data`, padded with zeros to whole blocks.
+priv fn Ghash.absorb(mut g: Ghash, data: [u8]) {
+    let at: u64 = 0
+    while at < data.len {
+        let block: [u8; 16] = [0; 16]
+        let n: u64 = std.num.min<u64>(16, data.len - at)
+        for i in 0..n { block[i] = data[at + i] }
+        g.mix(std.bytes.load_u64_be(block, 0), std.bytes.load_u64_be(block, 8))
+        at += n
+    }
+}
+
+/// XOR one block into the sum and multiply by H in GF(2^128).
+@overflow(wrap)
+priv fn Ghash.mix(mut g: Ghash, hi: u64, lo: u64) {
+    let x_hi: u64 = g.hi ^ hi
+    let x_lo: u64 = g.lo ^ lo
+    let v_hi: u64 = g.h_hi
+    let v_lo: u64 = g.h_lo
+    let z_hi: u64 = 0
+    let z_lo: u64 = 0
+    for i in 0..128u64 {
+        let word: u64 = if i < 64 { x_hi } else { x_lo }
+        let take: u64 = 0u64 - ((word >> (63 - (i & 63))) & 1)
+        z_hi = z_hi ^ (v_hi & take)
+        z_lo = z_lo ^ (v_lo & take)
+        let carry: u64 = 0u64 - (v_lo & 1)
+        v_lo = (v_lo >> 1) | (v_hi << 63)
+        v_hi = (v_hi >> 1) ^ (carry & 0xe100_0000_0000_0000u64)
+    }
+    g.hi = z_hi
+    g.lo = z_lo
+}
