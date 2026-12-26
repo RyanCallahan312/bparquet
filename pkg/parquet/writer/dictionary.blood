@@ -1,0 +1,155 @@
+/// Collecting a column's distinct values while it's written.
+namespace parquet
+
+/// Slot of the hash table. The key sits beside the entry number, so a lookup touches one cache line.
+@derive(Copy)
+priv struct Slot {
+    priv key: u64 = 0,
+    /// Entry number plus one, or 0 for an empty slot.
+    priv entry: u64 = 0,
+}
+
+priv struct Dictionary {
+    /// Open-addressed table. Its length is a power of two.
+    priv table: Vec<Slot> = [],
+    /// Bits of numeric entries, or hashes of byte entries.
+    priv keys: Vec<u64> = [],
+    /// Byte entries.
+    priv values: Values,
+    /// PLAIN size of the entries.
+    priv size: u64 = 0,
+}
+
+priv fn new_dictionary(pt: PhysicalType, width: u64) -> Dictionary {
+    let values = Values.new(pt, width.to_i32())
+    Dictionary { table: Vec.filled(1024, Slot {}), values: move values }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn first_slot(key: u64, mask: u64) -> u64 {
+    // Rounded decimals differ in few bits, and only the top bits of the product depend on all of them.
+    let h: u64 = (key ^ (key >> 32)) * 0x9e3779b97f4a7c15
+    h >> mask.leading_zeros()
+}
+
+@overflow(wrap)
+priv fn grow_table(mut d: Dictionary) {
+    let size: u64 = d.table.len() * 2
+    d.table = Vec.filled(size, Slot {})
+    for i in 0..d.keys.len() {
+        let at: u64 = first_slot(d.keys[i], size - 1)
+        while d.table[at].entry != 0 { at = (at + 1) & (size - 1) }
+        d.table[at] = Slot { key: d.keys[i], entry: i + 1 }
+    }
+}
+
+/// Append the entry number of each value to `indices`, adding new entries. Returns false, with some
+/// values left out, once the entries take more than `limit` bytes.
+priv fn intern_values(mut d: Dictionary, v: Values, from: u64, to: u64, limit: u64, mut indices: Vec<u32>) -> bool {
+    match v.phys_type {
+        .Int32 => intern_numbers(mut d, from, to, 4, limit, mut indices) { i => v.i32s[i].to_u32().to_u64() },
+        .Float => intern_numbers(mut d, from, to, 4, limit, mut indices) { i => v.f32s[i].to_bits().to_u64() },
+        .Int64 => intern_numbers(mut d, from, to, 8, limit, mut indices) { i => v.i64s[i].to_u64() },
+        .Double => intern_numbers(mut d, from, to, 8, limit, mut indices) { i => v.f64s[i].to_bits() },
+        .Boolean => false,
+        .ByteArray | .FixedLenByteArray | .Int96 => intern_bytes(mut d, v, from, to, limit, mut indices),
+    }
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn intern_numbers(
+    mut d: Dictionary,
+    from: u64,
+    to: u64,
+    width: u64,
+    limit: u64,
+    mut indices: Vec<u32>,
+    key_at: u64 -> u64,
+) -> bool {
+    indices.reserve(to - from)
+    for i in from..to {
+        let key: u64 = key_at(i)
+        let mask: u64 = d.table.len() - 1
+        let at: u64 = first_slot(key, mask)
+        let found = Slot {}
+        loop {
+            found = d.table[at]
+            if found.entry == 0 || found.key == key { break }
+            at = (at + 1) & mask
+        }
+        if found.entry == 0 {
+            if d.size + width > limit { return false }
+            d.keys.push(key)
+            d.size += width
+            found = Slot { key, entry: d.keys.len() }
+            d.table[at] = found
+            if d.keys.len() * 2 > mask { grow_table(mut d) }
+        }
+        indices.push((found.entry - 1).to_u32())
+    }
+    true
+}
+
+@overflow(wrap)
+priv fn intern_bytes(mut d: Dictionary, v: Values, from: u64, to: u64, limit: u64, mut indices: Vec<u32>) -> bool {
+    let prefix: u64 = if v.phys_type == .ByteArray { 4 } else { 0 }
+    indices.reserve(to - from)
+    for i in from..to {
+        let x: [u8] = v.bytes_at(i)
+        let key: u64 = std.hash.xxh64(x, 0)
+        let mask: u64 = d.table.len() - 1
+        let at: u64 = first_slot(key, mask)
+        let found = Slot {}
+        loop {
+            found = d.table[at]
+            if found.entry == 0 || (found.key == key && std.bytes.eq(d.values.bytes_at(found.entry - 1), x)) { break }
+            at = (at + 1) & mask
+        }
+        if found.entry == 0 {
+            if d.size + x.len() + prefix > limit { return false }
+            d.keys.push(key)
+            d.size += x.len() + prefix
+            append_values(v, i, i + 1, mut d.values)
+            found = Slot { key, entry: d.keys.len() }
+            d.table[at] = found
+            if d.keys.len() * 2 > mask { grow_table(mut d) }
+        }
+        indices.push((found.entry - 1).to_u32())
+    }
+    true
+}
+
+/// Append the entries as PLAIN values.
+priv fn write_dictionary(d: Dictionary, mut out: Vec<u8>) {
+    match d.values.phys_type {
+        .Int32 | .Float => for key in d.keys { out.push_u32_le(key.to_u32()) },
+        .Int64 | .Double => for key in d.keys { out.push_u64_le(key) },
+        _ => encode_plain(d.values, 0, d.keys.len(), mut out),
+    }
+}
+
+/// Bytes of entry `i`, laid out as `SortOrder.compare` expects.
+priv fn dictionary_entry(d: Dictionary, i: u64, mut out: Vec<u8>) {
+    out.clear()
+    match d.values.phys_type {
+        .Int32 | .Float => out.push_u32_le((d.keys[i] & 4294967295).to_u32()),
+        .Int64 | .Double => out.push_u64_le(d.keys[i]),
+        .Boolean => {},
+        .ByteArray | .FixedLenByteArray | .Int96 => out.push_bytes(d.values.bytes_at(i)),
+    }
+}
+
+/// Whether the entries happen to be in ascending order, which readers may use to search them.
+priv fn is_sorted_dictionary(d: Dictionary, order: SortOrder) -> bool {
+    if order == .Undefined { return false }
+    let before: Vec<u8> = []
+    let entry: Vec<u8> = []
+    for i in 0..d.keys.len() {
+        dictionary_entry(d, i, mut entry)
+        if i > 0 && order.compare(before, entry) != .Less { return false }
+        std.mem.swap(mut before, mut entry)
+    }
+    true
+}

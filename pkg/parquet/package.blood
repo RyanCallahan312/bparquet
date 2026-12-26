@@ -1,12 +1,9 @@
-/// `parquet`: pure-Blood, zero-unsafe, read-only Apache Parquet columnar reader
-/// over byte slices (`UNCOMPRESSED`, `SNAPPY`, `ZSTD`, `GZIP`). No capabilities, no FFI.
+/// `parquet`: Apache Parquet reader and writer in pure Blood, over byte slices the caller supplies. No
+/// capabilities, no FFI. Only its tests read files.
 Package {
     name: "parquet"
     src: "."
     caps: []
-    deps: [Dep { name: "snappy" }]
-    batches: [
-        Batch { name: "parquet", include: ["pkg/parquet/*.blood"], exclude: ["pkg/parquet/*_tests.blood"] }
-        Batch { name: "tests", marks: [.Test, .Leaf], include: ["pkg/parquet/*_tests.blood"] }
-    ]
+    test_caps: [.Fs]
+    deps: [Dep { name: "snappy", source: .Blood }, Dep { name: "lz4", source: .Blood }, Dep { name: "brotli" }, Dep { name: "lzo" }, Dep { name: "aes" }]
 }
