@@ -1,0 +1,60 @@
+namespace prices
+
+/// Two columns, with a bloom filter and Zstandard compression.
+priv fn write_prices(path: str) needs { std.sys.Fs } fails { std.sys.IoError, parquet.Error } {
+    let schema: Vec<parquet.SchemaElement> = [
+        parquet.SchemaElement.group("schema", .Required, 2),
+        parquet.SchemaElement.column("region", .Required, .ByteArray).with_logical(.String),
+        parquet.SchemaElement.column("price", .Required, .Double),
+    ]
+    let options = parquet.WriteOptions { column: parquet.ColumnOptions { codec: .Zstd, bloom_filter_fpp: .Some(0.01) } }
+    let _ = parquet.io.write_file(path, move schema, move options) { mut w =>
+        let regions = parquet.Values.new(.ByteArray, 0)
+        let prices = parquet.Values.new(.Double, 0)
+        for i in 0..1000u64 {
+            regions.bytes.push_bytes(if i % 4 == 0 { "north" } else { "south" })
+            regions.offsets.push(regions.bytes.len())
+            prices.f64s.push(i.to_f64() / 4.0)
+        }
+        w.write_batch([
+            parquet.Column { values: move regions, num_rows: 1000 },
+            parquet.Column { values: move prices, num_rows: 1000 },
+        ])?
+    }?
+}
+
+/// Prices of one region. Statistics, page indexes and bloom filters skip what can't match.
+priv fn prices_in(path: str, name: str) -> Vec<f64> needs { std.sys.Fs } fails { std.sys.IoError, parquet.Error } {
+    let file = parquet.io.FileReader.open(path, parquet.ReadOptions {})?
+    defer parquet.io.FileReader.close(move file)
+    let found: Vec<f64> = []
+    for rg in 0..file.metadata().row_groups.len() {
+        let wanted: Vec<parquet.Condition> = [.Compare { column: 0, op: .Eq, value: std.bytes.of_str(name) }]
+        let rows = file.find_rows(rg, wanted)?
+        if rows.is_empty() { continue }
+        found.append_copy(file.read_column(rg, 1, .Some(move rows))?.values.f64s)
+    }
+    found
+}
+
+priv fn run(mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError, parquet.Error } {
+    write_prices("prices.parquet")?
+    let north = prices_in("prices.parquet", "north")?
+    out.push_str("north: ${north.len()} prices, the last is ${north[north.len() - 1]}\n")
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let out = std.bytes.Bytes.new()
+    run(mut out) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("prices: can't read or write prices.parquet")
+            return 1
+        },
+        e => {
+            std.sys.Stdio.eprintln("prices: ${e}")
+            return 1
+        },
+    }
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => return 1, }
+    0
+}

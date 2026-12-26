@@ -1,0 +1,8 @@
+/// `prices`: write a Parquet file, then read back only the rows that match a condition.
+Package {
+    name: "prices"
+    src: "."
+    entry: "prices.main"
+    caps: [.Fs, .Stdio]
+    deps: [Dep { name: "parquet" }, Dep { name: "parquet.io", caps: [.Fs] }]
+}
