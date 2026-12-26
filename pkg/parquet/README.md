@@ -142,12 +142,12 @@ with the same row groups, page limits and codec. Each number adds up the fastest
 
 | Codec | Read | PyArrow | Write | PyArrow |
 |---|---|---|---|---|
-| none | 53 | 62 | 223 | 375 |
-| Snappy | 115 | 118 | 343 | 505 |
-| Zstandard | 129 | 149 | 501 | 570 |
+| none | 22 | 63 | 68 | 384 |
+| Snappy | 83 | 118 | 186 | 509 |
+| Zstandard | 98 | 149 | 346 | 578 |
 
-Totals hide differences between columns. Plain numbers without compression read 1.5 to 3 times slower than in PyArrow,
-and a list of integers takes twice as long, while strings mostly read faster. The [benchmarks](../../README.md#benchmarks) have every
+Totals hide differences between columns. Plain numbers without compression read up to 1.6 times slower than in PyArrow,
+and Zstandard writes of long unique strings take 1.2 times as long. The [benchmarks](../../README.md#benchmarks) have every
 column, and Polars and DuckDB as well. `bparquet --time` in `apps/bparquet` measures a file of your own.
 
 ## Source layout
