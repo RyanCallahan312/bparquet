@@ -1,0 +1,6 @@
+.blood/
+*.db
+*.db-*
+.DS_Store
+/bparquet
+/target/
