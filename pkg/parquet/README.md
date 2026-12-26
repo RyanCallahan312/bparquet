@@ -69,6 +69,7 @@ fn prices_in(path: str, name: str) -> Vec<f64> needs { std.sys.Fs } fails { std.
 |---|---|
 | The footer | `read_metadata`, or `read_encrypted_metadata` with keys |
 | A column's values and levels | `read_column` |
+| A column's distinct values, and a code for each value | `read_column_codes` |
 | Structs, lists and maps, for some or all fields | `read_table` |
 | Some rows at a time | `BatchReader`, or `parquet.io.FileReader.batches` |
 | Rows that match conditions | `find_rows`, or `plan_rows` to use only indexes and statistics |
@@ -80,7 +81,16 @@ These take the file as bytes. Those that start with `fetch_`, along with `find_r
 `parquet.io.FileReader` does this for files on disk, and also follows chunks that a `_metadata` file places in
 other files.
 
-`Column` keeps nulls out of its values: a definition level below `max_def` marks an absent one. An annotation
+`Column` keeps nulls out of its values: a definition level below `max_def` marks an absent one. To work row by
+row instead, `Column.validity` returns a flag for each row, and `Column.padded_values` puts a zero or an empty
+string where the nulls are.
+
+`read_column_codes` suits grouping and joining on text that repeats. It returns every distinct value once, with
+the rows as indexes into them, so strings don't have to be built or compared for each row. It works on any
+column, but only a dictionary in the file makes it fast. Of 4 million rows, reading 50 region names as codes and
+counting each took half as long as reading the strings, while names that hardly repeat took 288 ms instead of 7.
+
+An annotation
 such as `DECIMAL` or `TIMESTAMP` is reported on the leaf but doesn't change the values, which stay in their
 physical type. `parquet.arrow` does convert them.
 
@@ -97,8 +107,8 @@ page indexes. It drops a dictionary when nearly all values are distinct.
 
 ### Query functions
 
-These run faster than decoding whole columns, but only on flat files with `INT32`, `INT64`, `DOUBLE` and
-`BYTE_ARRAY` columns:
+These run faster than decoding whole columns. They work on columns of `BOOLEAN`, `INT32`, `INT64`, `DOUBLE` and
+`BYTE_ARRAY` that hold at most one value in each row:
 
 ```blood
 fn sum_price_for_region(file: [u8], region_id: i64) -> parquet.FilterSumResult fails { parquet.Error } {
@@ -116,8 +126,9 @@ fn sum_price_for_region(file: [u8], region_id: i64) -> parquet.FilterSumResult f
 - `filter_sum_slice`: sums over the rows that match every predicate.
 - `row_group_can_match` and `stats_can_match`: whether statistics rule a predicate out.
 
-Unsigned columns use their full unsigned value, while integer literals in predicates are signed 64-bit. These
-functions read `PLAIN`, dictionary and `DELTA_BINARY_PACKED` values, have fixed size limits, and refuse
+Unsigned columns use their full unsigned value, while integer literals in predicates are signed 64-bit. A
+file may have nested columns beside the ones you query. These functions read every encoding and codec, and are
+fastest with `PLAIN`, dictionary and `DELTA_BINARY_PACKED` values. They have fixed size limits, and refuse
 encrypted files and chunks stored in other files. Use `read_column` for anything else.
 
 ## Limits and refusals
@@ -126,7 +137,8 @@ encrypted files and chunks stored in other files. Use `read_column` for anything
   4 GiB for a decoded column by default. Raise a field for a larger file, or use `Limits.format_maximum()`
   for files you trust.
 - A page whose checksum is wrong is an error, unless `verify_crc` is off.
-- The writer refuses values that contradict the schema, and annotations that a column's type can't carry.
+- The writer refuses values that contradict the schema, and annotations and encodings that a column's type can't
+  carry. A row group that fails to write leaves nothing in the file, and you can go on with the next one.
 - An encrypted file holds at most 32,768 row groups, and at most 32,768 pages in each column chunk.
 - Every encrypted file needs a new random `seed` in `EncryptionOptions`. Reusing one with the same key exposes
   both files.

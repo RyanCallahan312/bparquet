@@ -1,4 +1,4 @@
-/// Time the query functions that Blood's own `parquet` package has too, so that the two can be compared.
+/// Time the query functions, and reading text columns as values and as codes.
 namespace query_bench
 
 priv fn time_all(file: [u8], runs: u64, mut out: std.bytes.Bytes) needs { std.sys.Clock } fails { parquet.Error } {
@@ -34,6 +34,29 @@ priv fn time_all(file: [u8], runs: u64, mut out: std.bytes.Bytes) needs { std.sy
         low = std.num.min(low, timer.elapsed_ns() / 1000)
     }
     out.push_str("filter_sum id_where_code<100 ${low}\n")
+    for name in ["region", "user"] { time_codes(file, meta, parquet.find_column(meta, name)?, name, runs, mut out)? }
+}
+
+/// Read a text column whole, once as values and once as codes, and count the rows of each code.
+priv fn time_codes(file: [u8], meta: parquet.FileMetaData, column: u64, name: str, runs: u64, mut out: std.bytes.Bytes) needs { std.sys.Clock } fails { parquet.Error } {
+    let values: u64 = std.u64.MAX
+    let codes: u64 = std.u64.MAX
+    for _ in 0..runs {
+        let timer = std.time.Timer.start()
+        for rg in 0..meta.row_groups.len() { let _ = parquet.read_column(file, meta, rg, column, parquet.ReadOptions {})? }
+        values = std.num.min(values, timer.elapsed_ns() / 1000)
+        let again = std.time.Timer.start()
+        let rows: u64 = 0
+        for rg in 0..meta.row_groups.len() {
+            let c = parquet.read_column_codes(file, meta, rg, column, parquet.ReadOptions {})?
+            let counts: Vec<u64> = Vec.filled(c.dictionary.len(), 0)
+            for code in c.codes.values.i32s { counts[code.to_u64()] += 1 }
+            for n in counts { rows += n }
+        }
+        codes = std.num.min(codes, again.elapsed_ns() / 1000)
+        if rows != meta.num_rows.to_u64() { fail .InvalidPage }
+    }
+    out.push_str("read ${name} ${values}\ncodes_and_count ${name} ${codes}\n")
 }
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {

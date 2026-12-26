@@ -1,4 +1,4 @@
-/// `query_bench`: time the query functions that Blood's own `parquet` package has too.
+/// `query_bench`: time the query functions, and text columns read as values and as codes.
 Package {
     name: "query_bench"
     src: "."
