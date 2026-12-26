@@ -86,7 +86,7 @@ Blood's own at the same time.
 
 ## Evidence
 
-- **Tests:** `blood test` runs them all. They decode `parquet-testing` files and compare them with recorded values.
+- **Tests:** `blood test` runs all 239. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 6,240 corrupted files caused no crash, no hang and no runaway memory use.
