@@ -6,5 +6,5 @@ Package {
     name: "arrow"
     src: "."
     caps: []
-    deps: [Dep { name: "lz4" }]
+    deps: [Dep { name: "lz4", source: .Blood }]
 }
