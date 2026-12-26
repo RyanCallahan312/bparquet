@@ -90,8 +90,97 @@ Blood's own at the same time.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 6,240 corrupted files caused no crash, no hang and no runaway memory use.
-- **Speed:** close to PyArrow for reads, and faster for writes, on one thread. The
-  [figures](pkg/parquet/README.md#speed) come from Blood `v0.0.22` on one Mac, and vary a lot by column.
+- **Speed:** see [Benchmarks](#benchmarks).
+
+## Benchmarks
+
+Milliseconds to read or write 4 million rows of nine columns, on one thread of an Apple M5 Pro. Lower is better, and
+bold marks the fastest.
+
+| Codec | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow |
+|---|---|---|---|---|---|---|
+| None | 53 | 62 | **40** | 126 | **223** | 375 |
+| Snappy | 115 | 118 | **107** | 179 | **343** | 505 |
+| Zstandard | **129** | 149 | 137 | 223 | **501** | 570 |
+
+- **Where it's faster:** long strings without compression, which take about half as long as in PyArrow, and most writes.
+- **Where it's slower:** plain numbers without compression take 1.5 to 3 times as long as in PyArrow, booleans
+  take 6 to 9 times as long as in Polars, and Zstandard writes of long strings take 1.5 times as long as in PyArrow.
+- **Not in the table:** a column of integer lists took about twice as long to read as in PyArrow.
+
+<details>
+<summary>Every column</summary>
+
+**Uncompressed**
+
+| Column | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow |
+|---|---|---|---|---|---|---|
+| `id` | 2.3 | 0.8 | 1.0 | 5.9 | 8.7 | 22.8 |
+| `code` | 2.5 | 1.5 | 1.7 | 5.1 | 6.8 | 35.5 |
+| `wide` | 2.4 | 0.8 | 1.0 | 5.8 | 9.2 | 29.5 |
+| `price` | 8.6 | 3.2 | 2.6 | 8.0 | 30.3 | 56.2 |
+| `temp` | 1.7 | 0.7 | 0.9 | 4.1 | 10.4 | 36.1 |
+| `opt` | 6.6 | 8.9 | 4.1 | 18.4 | 28.0 | 49.9 |
+| `flag` | 7.8 | 7.7 | 0.9 | 10.8 | 9.4 | 24.9 |
+| `region` | 12.0 | 21.3 | 5.4 | 18.8 | 63.0 | 59.9 |
+| `user` | 9.4 | 16.8 | 22.2 | 49.4 | 57.5 | 59.8 |
+| **total** | **53** | **62** | **40** | **126** | **223** | **375** |
+
+**Snappy**
+
+| Column | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow |
+|---|---|---|---|---|---|---|
+| `id` | 11.9 | 15.7 | 17.5 | 19.5 | 26.0 | 41.0 |
+| `code` | 2.5 | 1.5 | 1.8 | 5.1 | 7.1 | 36.4 |
+| `wide` | 2.4 | 0.9 | 2.2 | 6.0 | 10.1 | 30.4 |
+| `price` | 10.2 | 4.7 | 4.8 | 9.6 | 34.7 | 60.3 |
+| `temp` | 1.8 | 0.8 | 1.3 | 4.0 | 11.4 | 36.5 |
+| `opt` | 21.6 | 22.9 | 19.5 | 32.0 | 61.3 | 75.4 |
+| `flag` | 7.8 | 7.7 | 0.9 | 10.8 | 9.4 | 24.8 |
+| `region` | 11.8 | 21.8 | 5.6 | 19.2 | 62.5 | 60.0 |
+| `user` | 44.9 | 41.6 | 53.4 | 72.4 | 120.2 | 139.6 |
+| **total** | **115** | **118** | **107** | **179** | **343** | **505** |
+
+**Zstd**
+
+| Column | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow |
+|---|---|---|---|---|---|---|
+| `id` | 19.0 | 17.5 | 23.8 | 26.0 | 46.4 | 54.9 |
+| `code` | 2.6 | 1.5 | 1.8 | 4.9 | 7.5 | 37.8 |
+| `wide` | 3.2 | 1.5 | 3.1 | 6.4 | 12.1 | 33.6 |
+| `price` | 10.8 | 5.6 | 6.4 | 10.7 | 38.8 | 63.6 |
+| `temp` | 12.0 | 10.5 | 11.0 | 14.0 | 12.1 | 48.8 |
+| `opt` | 26.9 | 34.7 | 36.2 | 49.1 | 101.0 | 100.4 |
+| `flag` | 8.3 | 8.3 | 1.4 | 11.2 | 9.4 | 26.0 |
+| `region` | 11.4 | 21.4 | 5.3 | 18.7 | 63.5 | 60.9 |
+| `user` | 35.0 | 47.5 | 48.5 | 82.3 | 210.2 | 143.6 |
+| **total** | **129** | **149** | **137** | **223** | **501** | **570** |
+
+</details>
+
+Each figure is the fastest of 16 or more runs, one column at a time, with the readers taking turns. Versions: Blood 0.0.23,
+PyArrow 27.0.0, Polars 2.2.0 and DuckDB 2.0.1, on 2026-12-25. bparquet, PyArrow and Polars read from memory, and DuckDB from
+a cached file. Each one returns its own column format, so small differences mean little. To repeat it:
+
+```sh
+blood build bparquet.main -o ./bparquet
+uv run --python 3.13 bench/compare.py ./bparquet
+```
+
+### Against Blood's own `parquet`
+
+The query functions that Blood `v0.0.23` already has run at the same speed here. These are totals in milliseconds for files of
+4 million rows, from [bench/query](bench/query/main.blood) built against each version:
+
+| Function | Columns | Uncompressed: `v0.0.23` | Here | Snappy: `v0.0.23` | Here |
+|---|---|---|---|---|---|
+| `sum_column_slice` | 4 | 8.3 | 8.2 | 31.6 | 31.8 |
+| `stats_column_slice` | 6 | 26.7 | 27.4 | 86.3 | 87.4 |
+| `filter_sum_slice` | 2 | 4.2 | 4.2 | 13.1 | 13.1 |
+
+One column stands out: statistics for `region`, a string column with a dictionary, took 3.4 ms instead of 2.6 without compression, and 3.1
+instead of 2.5 with Snappy. A program that runs only that query takes the same time with both versions and executes 0.2% more
+instructions here, so the likely cause is how the benchmark program is laid out in memory rather than extra work.
 
 ## Limits
 

@@ -1,0 +1,7 @@
+/// `query_bench`: time the query functions that Blood's own `parquet` package has too.
+Package {
+    name: "query_bench"
+    src: "."
+    entry: "query_bench.main"
+    deps: [Dep { name: "parquet" }]
+}

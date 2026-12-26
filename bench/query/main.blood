@@ -1,0 +1,50 @@
+/// Time the query functions that Blood's own `parquet` package has too, so that the two can be compared.
+namespace query_bench
+
+priv fn time_all(file: [u8], runs: u64, mut out: std.bytes.Bytes) needs { std.sys.Clock } fails { parquet.Error } {
+    let meta = parquet.read_metadata_slice(file)?
+    for name in ["id", "code", "wide", "opt"] {
+        let c = parquet.find_column(meta, name)?
+        let low: u64 = std.u64.MAX
+        for _ in 0..runs {
+            let timer = std.time.Timer.start()
+            let _ = parquet.sum_column_slice(file, meta, c)?
+            low = std.num.min(low, timer.elapsed_ns() / 1000)
+        }
+        out.push_str("sum ${name} ${low}\n")
+    }
+    for name in ["id", "code", "price", "opt", "region", "user"] {
+        let c = parquet.find_column(meta, name)?
+        let low: u64 = std.u64.MAX
+        for _ in 0..runs {
+            let timer = std.time.Timer.start()
+            let _ = parquet.stats_column_slice(file, meta, c)?
+            low = std.num.min(low, timer.elapsed_ns() / 1000)
+        }
+        out.push_str("stats ${name} ${low}\n")
+    }
+    let code = parquet.find_column(meta, "code")?
+    let id = parquet.find_column(meta, "id")?
+    let low: u64 = std.u64.MAX
+    for _ in 0..runs {
+        let preds: Vec<parquet.Predicate> = [parquet.Predicate { col_index: code, op: .Lt, value: .Int { v: 100 } }]
+        let sums: Vec<u64> = [id]
+        let timer = std.time.Timer.start()
+        let _ = parquet.filter_sum_slice(file, meta, preds, sums)?
+        low = std.num.min(low, timer.elapsed_ns() / 1000)
+    }
+    out.push_str("filter_sum id_where_code<100 ${low}\n")
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let args = std.os.args()
+    if args.len() != 2 { return 2 }
+    let file = std.sys.Fs.read(args[0]) catch { std.sys.IoError { .. } => return 1, }
+    let out = std.bytes.Bytes.new()
+    if (try time_all(file, std.text.parse_u64(args[1]) ?? 5, mut out)) is .Err(e) {
+        std.sys.Stdio.eprintln("query_bench: ${e}")
+        return 1
+    }
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => return 1, }
+    0
+}
