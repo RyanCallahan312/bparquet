@@ -151,7 +151,7 @@ pub fn write_files(tree: SchemaTree, node: u64, rows: Vec<Option<FileReference>>
         let v = Values.new(if name == "offset" || name == "size" { .Int64 } else { .ByteArray }, 0)
         let valid: Vec<bool> = []
         for row in rows {
-            let f = row ?? FileReference {}
+            let f = row.clone() ?? FileReference {}
             let number: Option<i64> = if name == "offset" { f.offset } else if name == "size" { f.size } else { .None }
             let text: Option<str> = match name { "uri" => f.uri.clone(), "content_type" => f.content_type.clone(), "checksum" => f.checksum.clone(), _ => .None }
             if number is .Some(x) { v.i64s.push(x) }

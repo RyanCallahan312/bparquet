@@ -1,5 +1,5 @@
 /// `aes`: AES-CTR, and AES-GCM with 128, 192 and 256-bit keys, for `parquet`. No capabilities and no
-/// FFI. Blood 0.0.23 has neither AES-CTR nor AES-192 in `std.crypto`.
+/// FFI. Blood 0.0.24 has neither AES-CTR nor AES-192 in `std.crypto`.
 Package {
     name: "aes"
     src: "."
