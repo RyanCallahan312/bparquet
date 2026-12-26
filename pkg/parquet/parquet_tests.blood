@@ -541,19 +541,20 @@ test "malformed parquet negative controls" {
     let bad_list = std.bytes.Bytes.new()
     bad_list.push_str("PAR1"); bad_list.push_byte(0x29); bad_list.push_byte(0xec); bad_list.push_u32_le(2); bad_list.push_str("PAR1")
     assert_err_eq(try_meta(bad_list), .Truncated)
-    // 12. REPEATED schema element rejected
+    // 12. REPEATED column rejected by the scan, not by the footer
     let ok_body: [u8; 8] = [0u8; 8]
     let f_rep = build_minimal_parquet("x", 2, 2, 0, 0, 1, ok_body, 8, false, 0, 0, false, empty, 0, 0, false, 0, 0)
-    assert(try_meta(f_rep) is .Err(.UnsupportedSchema { .. }))
+    assert(try_meta(f_rep) is .Ok(true))
+    assert(try_sum(f_rep) is .Err(.UnsupportedSchema { .. }))
     // 13. Unknown compression codec (99)
     let f_codec = build_minimal_parquet("x", 2, 0, 99, 0, 1, ok_body, 8, false, 0, 0, false, empty, 0, 0, false, 0, 0)
     assert_err_eq(try_meta(f_codec), .UnsupportedCodec { code: 99 })
-    // 14. Unsupported compression codec (LZO = 3)
+    // 14. LZO (3) page without LZO framing
     let f_lzo = build_minimal_parquet("x", 2, 0, 3, 0, 1, ok_body, 8, false, 0, 0, false, empty, 0, 0, false, 0, 0)
-    assert_err_eq(try_sum(f_lzo), .UnsupportedCodec { code: 3 })
-    // 15. Unsupported encoding (BYTE_STREAM_SPLIT = 9)
-    let f_bss = build_minimal_parquet("x", 2, 0, 0, 9, 1, ok_body, 8, false, 0, 0, false, empty, 0, 0, false, 0, 0)
-    assert_err_eq(try_sum(f_bss), .UnsupportedEncoding { code: 9 })
+    assert_err_eq(try_sum(f_lzo), .InvalidLzo)
+    // 15. Encoding that never holds values (BIT_PACKED = 4)
+    let f_bp = build_minimal_parquet("x", 2, 0, 0, 4, 1, ok_body, 8, false, 0, 0, false, empty, 0, 0, false, 0, 0)
+    assert_err_eq(try_sum(f_bp), .UnsupportedEncoding { code: 4 })
     // 16. Unknown physical type (42)
     let f_pt = build_minimal_parquet("x", 42, 0, 0, 0, 1, ok_body, 8, false, 0, 0, false, empty, 0, 0, false, 0, 0)
     assert_err_eq(try_meta(f_pt), .UnsupportedType { code: 42 })
@@ -1459,7 +1460,7 @@ test "snappy_decompress_into and decompress_page_into clear out on every error p
     assert out.is_empty()
 
     seed_stale(mut out)
-    assert_err_eq(try { decompress_page_into(.Brotli, garbage, 4, mut zsc, mut out)?; .Ok(true) } catch { e => .Err(e) }, .UnsupportedCodec { code: 4 })
+    assert_err_eq(try { decompress_page_into(.Brotli, garbage, 4, mut zsc, mut out)?; .Ok(true) } catch { e => .Err(e) }, .InvalidBrotli)
     assert out.is_empty()
 }
 
@@ -1934,6 +1935,7 @@ test "mark_rle_dict_seen and flush_dict_stats handle bw0, RLE, bw8, bw4, tail pa
     let st = ColStatsResult {
         count: 15, nulls: 0, has_int: false, min_int: 0, max_int: 0,
         has_uint: false, min_uint: 0, max_uint: 0,
+        has_bool: false, min_bool: false, max_bool: false,
         has_bytes: false, min_bytes: Vec.new(), max_bytes: Vec.new(),
         has_float: false, min_float: 0.0, max_float: 0.0,
     }
@@ -2677,9 +2679,9 @@ test "DataPageV2 validation, chunk row-count mismatch, and decode rollback" {
     let d_bw = std.bytes.Bytes.new()
     d_bw.push_bytes(d_trunc.view_of())
     push_uvarint(mut d_bw, zigzag_i64(1))
-    d_bw.push_byte(33u8); d_bw.push_byte(0u8); d_bw.push_byte(0u8); d_bw.push_byte(0u8)
+    d_bw.push_byte(65u8); d_bw.push_byte(0u8); d_bw.push_byte(0u8); d_bw.push_byte(0u8)
     dout.push(777i64)
-    assert_err_eq(try { decode_delta_binary_packed_i64(d_bw.view_of(), 4u64, true, mut dout)?; .Ok(true) } catch { e => .Err(e) }, .InvalidBitWidth { width: 33u64 })
+    assert_err_eq(try { decode_delta_binary_packed_i64(d_bw.view_of(), 4u64, true, mut dout)?; .Ok(true) } catch { e => .Err(e) }, .InvalidBitWidth { width: 65u64 })
     assert dout.is_empty()
 
     let d_mini = std.bytes.Bytes.new()
@@ -3292,7 +3294,7 @@ test "snappy fast path slack boundaries, overlap copies, buffer reuse, and error
         assert(page_out.is_empty())
 
         seed_stale(mut page_out)
-        assert_err_eq(try { decompress_page_into(.Brotli, garbage_page, 64u64, mut zsc, mut page_out)?; .Ok(true) } catch { e => .Err(e) }, .UnsupportedCodec { code: 4 })
+        assert_err_eq(try { decompress_page_into(.Brotli, garbage_page, 64u64, mut zsc, mut page_out)?; .Ok(true) } catch { e => .Err(e) }, .InvalidBrotli)
         assert(page_out.is_empty())
 
         // Valid Zstd/Gzip payloads with got != expected_len fail and clear pre-seeded out.
@@ -3611,4 +3613,22 @@ test "decode_def_levels_rle rejects invalid or truncated large streams before gr
     push_uvarint(mut all_zero, n << 1u64); all_zero.push_byte(0u8)
     let (av3, nn3) = decode_def_levels_rle(all_zero.view_of(), n, mut def_bits)?
     assert !av3 && nn3 == 0u64 && !bitset_test(def_bits.view_of(), 0u64) && !bitset_test(def_bits.view_of(), n - 1u64)
+}
+
+test "INT32 deltas wider than 32 bits wrap, as DuckDB writes them" {
+    // Deltas of +4294967295 and -4294967295 take 34 bits. The format asks for 32-bit arithmetic, but the
+    // result is the same modulo 2^32.
+    for width in [34u8, 40, 64] {
+        let src = std.bytes.Bytes.new()
+        push_uvarint(mut src, 128); push_uvarint(mut src, 4); push_uvarint(mut src, 3)
+        push_uvarint(mut src, zigzag_i64(-2147483648))
+        push_uvarint(mut src, zigzag_i64(-4294967295))
+        src.push_byte(width); src.push_byte(0); src.push_byte(0); src.push_byte(0)
+        let at: u64 = src.len()
+        src.push_u64_le(8589934590)
+        while src.len() < at + width.to_u64() * 4 { src.push_byte(0) }
+        let out: Vec<i64> = []
+        decode_delta_binary_packed_i64(src.view_of(), 3, true, mut out)?
+        assert out == [-2147483648, 2147483647, -2147483648]
+    }
 }
