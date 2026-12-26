@@ -3,6 +3,8 @@ namespace parquet
 
 /// Writes a Parquet file. It keeps finished bytes until `take_output` hands them over, so a caller
 /// that drains it after each row group holds only one group in memory.
+///
+/// A row group that fails to write leaves nothing behind, and the writer can go on without its rows.
 pub struct FileWriter {
     priv options: WriteOptions,
     priv meta: FileMetaData,
@@ -41,6 +43,12 @@ pub fn FileWriter.new(move schema: Vec<SchemaElement>, move options: WriteOption
     }
     for entry in options.columns {
         if leaves.find_index({ l => l.dotted_path() == entry.0 }) is .None { fail .ColumnNotFound { name: entry.0.clone() } }
+    }
+    for leaf in leaves {
+        let wanted = options.for_column(leaf.dotted_path())
+        if wanted.encoding is .Some(e) && e != .RleDictionary && e != .PlainDictionary && !e.supports(leaf.phys_type) {
+            fail .InvalidArgument { msg: "${leaf.dotted_path()} can't use the encoding ${e}" }
+        }
     }
     for entry in options.column_metadata {
         if leaves.find_index({ l => l.dotted_path() == entry.0 }) is .None { fail .ColumnNotFound { name: entry.0.clone() } }
@@ -179,6 +187,21 @@ pub fn FileWriter.flush(mut w: FileWriter) fails { Error } {
 }
 
 priv fn FileWriter.append_row_group(mut w: FileWriter, columns: [Column]) fails { Error } {
+    let bytes: u64 = w.out.len()
+    let chunks: u64 = w.offset_indexes.len()
+    w.append_chunks(columns) catch {
+        e => {
+            // The nonces used so far stay used, because two messages must never share one.
+            w.out.truncate(bytes)
+            w.column_indexes.truncate(chunks)
+            w.offset_indexes.truncate(chunks)
+            fail e
+        },
+    }
+}
+
+/// Write a row group, leaving `append_row_group` to undo it on failure.
+priv fn FileWriter.append_chunks(mut w: FileWriter, columns: [Column]) fails { Error } {
     let ordinal: u64 = w.meta.row_groups.len()
     let rows: u64 = if columns.is_empty() { 0 } else { columns[0].num_rows }
     let group_start: u64 = w.position()

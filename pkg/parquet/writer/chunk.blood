@@ -281,9 +281,6 @@ priv fn write_chunk(
     let coded: Encoding = if is_old_name { .PlainDictionary } else { .RleDictionary }
     let entry_encoding: Encoding = if is_old_name { .PlainDictionary } else { .Plain }
     let level_encoding: Encoding = if options.bit_packed_levels && options.page_version == .V1 { .BitPacked } else { .Rle }
-    if !encoding.supports(leaf.phys_type) {
-        fail .InvalidArgument { msg: "${leaf.dotted_path()} can't use the encoding ${encoding}" }
-    }
     let try_dictionary: bool = allow_dictionary && (column.dictionary || asks_dictionary) && leaf.phys_type != .Boolean && c.values.len() > 0
     let dictionary = new_dictionary(leaf.phys_type, c.values.width)
     let chunk_start: u64 = out.len()
