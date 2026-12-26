@@ -4,7 +4,7 @@ A complete [Apache Parquet](https://parquet.apache.org) reader and writer in pur
 [Blood](https://github.com/anomalyco/blood), and a command-line tool built on it.
 
 Blood's own `parquet` package reads flat files with a few types and encodings. This repository extends that
-package to the whole format, and works today with the released `v0.0.23` compiler. It's meant to be merged
+package to the whole format, and works today with the released `v0.0.24` compiler. It's meant to be merged
 into Blood: see [For Blood's maintainers](#for-bloods-maintainers).
 
 **Status:** early · zero `unsafe` · zero FFI · `parquet` itself needs no capabilities
@@ -12,9 +12,10 @@ into Blood: see [For Blood's maintainers](#for-bloods-maintainers).
 ## What it adds
 
 The first two columns come from the "Supported vs Missing" table in the
-[README of Blood's `parquet`](https://github.com/anomalyco/blood/blob/v0.0.23/pkg/parquet/README.md).
+[README of Blood's `parquet`](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/parquet/README.md). The package's code is
+the same in `v0.0.23` and `v0.0.24`.
 
-| Area | Blood `v0.0.23` | Missing there | Here |
+| Area | Blood `v0.0.24` | Missing there | Here |
 |---|---|---|---|
 | Direction | Reads byte slices | Writer, file I/O | Both, plus reading by byte range |
 | Nesting | Flat columns | Structs, lists, maps | Yes |
@@ -23,7 +24,7 @@ The first two columns come from the "Supported vs Missing" table in the
 | Codecs | Snappy, Zstandard, Gzip | LZ4, Brotli, LZO | All |
 | Pruning | Row-group statistics | Page indexes, bloom filters | Yes, and dictionaries |
 | Integrity | Size limits | Checksums, encryption | Yes |
-| Results | Sum, statistics, filtered sum | Column values | Columns, nested rows, batches, Arrow |
+| Results | Sum, statistics, filtered sum | Column values | Columns, dictionary codes, nested rows, batches, Arrow |
 
 It also covers variants, geospatial types, file references and finite vectors.
 [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md) lists every feature of the format with the tests that cover it.
@@ -35,10 +36,11 @@ checksums are wrong on purpose, and one with a column over the default 4 GiB lim
 
 ## Try it
 
-You need [Blood](https://github.com/anomalyco/blood#get-started) 0.0.23 and Clang 16 or newer.
+You need [Blood](https://github.com/anomalyco/blood#get-started) 0.0.24 and Clang 16 or newer.
 
 ```sh
 git clone https://github.com/RyanCallahan312/bparquet && cd bparquet
+blood pkg fetch
 blood build bparquet.main -o ./bparquet
 F=pkg/parquet/testdata/alltypes_plain.parquet
 
@@ -55,9 +57,9 @@ the data is identical.
 ## Use it in your project
 
 ```sh
-blood pkg add github:RyanCallahan312/bparquet@v0.2.0 --path pkg/parquet
-blood pkg add github:RyanCallahan312/bparquet@v0.2.0 --path pkg/parquet/io --name parquet.io --caps Fs
-blood pkg add github:RyanCallahan312/bparquet@v0.2.0 --path pkg/parquet/arrow --name parquet.arrow
+blood pkg add github:RyanCallahan312/bparquet@v0.3.0 --path pkg/parquet
+blood pkg add github:RyanCallahan312/bparquet@v0.3.0 --path pkg/parquet/io --name parquet.io --caps Fs
+blood pkg add github:RyanCallahan312/bparquet@v0.3.0 --path pkg/parquet/arrow --name parquet.arrow
 ```
 
 Only the first is required. This reads the prices of one region and skips the parts of the file that can't match:
@@ -86,7 +88,7 @@ Blood's own at the same time.
 
 ## Evidence
 
-- **Tests:** `blood test` runs all 248. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
+- **Tests:** `blood test` runs all 257. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 4,440 corrupted files caused no crash, no hang and no runaway memory use.
