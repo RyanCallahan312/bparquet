@@ -100,7 +100,6 @@ priv struct CompressScratch {
     priv snappy: snappy.CompressScratch,
     priv lz4: lz4.CompressScratch,
     priv deflate: std.compress.deflate.CompressScratch,
-    priv brotli: brotli.CompressScratch,
     priv lzo: lzo.CompressScratch,
 }
 
@@ -110,7 +109,6 @@ priv fn new_compress_scratch() -> CompressScratch {
         snappy: snappy.CompressScratch.new(),
         lz4: lz4.CompressScratch.new(),
         deflate: std.compress.deflate.CompressScratch.new(),
-        brotli: brotli.CompressScratch.new(),
         lzo: lzo.CompressScratch.new(),
     }
 }
@@ -140,7 +138,7 @@ priv fn compress_page(codec: CompressionCodec, src: [u8], mut s: CompressScratch
             out.put_u32_be(at + 4, size.to_u32())
         },
         .Brotli => {
-            let _ = brotli.compress_into(src, mut s.brotli, mut out)
+            let _ = brotli.compress_into(src, mut out)
         },
         .Lzo => {
             // Hadoop's decoders hold a block in a fixed buffer, so keep blocks small.

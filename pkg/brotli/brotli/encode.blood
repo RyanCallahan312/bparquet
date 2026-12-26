@@ -34,17 +34,13 @@ priv struct Command {
     priv dist_extra: u32,
 }
 
-/// Tables reused between calls to `compress_into`.
-pub struct CompressScratch {
+/// Tables for one call to `compress_into`.
+priv struct CompressScratch {
     /// Position plus one of the last place each hash was seen.
     priv head: Vec<u32>,
     /// The place before it, for each position.
     priv previous: Vec<u32>,
     priv commands: Vec<Command>,
-}
-
-pub fn CompressScratch.new() -> CompressScratch {
-    CompressScratch { head: Vec.filled(HASH_SLOTS, 0), previous: [], commands: [] }
 }
 
 @derive(Copy)
@@ -403,16 +399,14 @@ priv fn write_meta_block(src: [u8], from: u64, end: u64, commands: Vec<Command>,
 /// Compress into a Brotli stream with a 4 MiB window.
 pub fn compress(src: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
-    let scratch = CompressScratch.new()
-    let _ = compress_into(src, mut scratch, mut out)
+    let _ = compress_into(src, mut out)
     out
 }
 
 /// Compress onto the end of `out`, returning the bytes added. `src` has to be shorter than 4 GiB.
-pub fn compress_into(src: [u8], mut scratch: CompressScratch, mut out: Vec<u8>) -> u64 {
+pub fn compress_into(src: [u8], mut out: Vec<u8>) -> u64 {
     let base: u64 = out.len()
-    for slot in mut scratch.head { slot = 0 }
-    scratch.previous = Vec.filled(src.len(), 0)
+    let scratch = CompressScratch { head: Vec.filled(HASH_SLOTS, 0), previous: Vec.filled(src.len(), 0), commands: [] }
     let b = BitOut {}
     // Window size 22.
     put(mut b, 11, 4, mut out)
