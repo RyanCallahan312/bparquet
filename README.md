@@ -97,9 +97,11 @@ Blood's own at the same time.
 
 Code written for `v0.3.0` needs no changes.
 
+Since `v0.4.0`, `main` also reads nested lists 30% faster and nullable strings 34% faster as nested arrays or Arrow.
+
 ## Evidence
 
-- **Tests:** `blood test` runs all 270. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
+- **Tests:** `blood test` runs all 271. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 4,440 corrupted files caused no crash, no hang and no runaway memory use. In `v0.4.0`, 709,600 more damaged copies
@@ -133,7 +135,10 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
   without compression (`id`, `wide`, `temp`) read up to 1.5 times slower than in PyArrow, which only has to copy them.
 - **A trade:** Polars writes `price` 4 times faster without compression, because it skips the dictionary. Its column is 2.7 times
   larger.
-- **Lists:** a column of a million integer lists takes 9.5 ms to read as nested arrays and 10.6 as Arrow, against 11.5 in PyArrow.
+- **Lists:** a column of a million integer lists takes 6.7 ms to read as nested arrays and 7.8 as Arrow, against 11.5 in PyArrow.
+  `v0.4.0` takes 9.5 and 10.6.
+- **Snappy text:** most of the time goes to Blood's own Snappy decoder. [A change to it](https://github.com/RyanCallahan312/blood/pull/20)
+  reads text up to 31% faster, and reaches this package once Blood takes it. The tables don't include it.
 
 <details>
 <summary>Every column on one thread, and file sizes</summary>
@@ -289,7 +294,7 @@ what's new:
 | `apps/bparquet` | The command-line tool |
 
 For review, start with the [index of all 15 stacked PRs](https://github.com/RyanCallahan312/blood/pull/2) on the fork. The
-[full diff](https://github.com/RyanCallahan312/blood/compare/c540c80f35e255206258114eeb63878662317dfc...fd2201f0cf3009f26857af3a5ae6a22017ac3aa3) is based on Blood's
+[full diff](https://github.com/RyanCallahan312/blood/compare/c540c80f35e255206258114eeb63878662317dfc...10f6c7be5f7fae135edc0e69acdca5457ace046e) is based on Blood's
 `dev` at `c540c80f3` and uses AES-192 and AES-CTR in `std.crypto` in place of the standalone `pkg/aes`.
 
 AI assistance: Claude Code and GPT-6.3 Astra.
