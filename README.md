@@ -97,17 +97,24 @@ Blood's own at the same time.
 
 Code written for `v0.3.0` needs no changes.
 
-Changes on `main` since `v0.4.0`, on one thread:
+Changes on `main` since `v0.4.0`:
+
+- On every core, write from Arrow 41% faster without compression, 33% with Snappy and 23% with Zstandard. Read into Arrow 26% faster
+  without compression and 14% with it.
+- On one thread, write from Arrow 33% faster and read into it 26% faster without compression.
+
+And without Arrow, on one thread:
 
 - Read plain numbers 25–35% faster without compression, and numbers with nulls 43% faster.
 - Read lists 30% faster and nullable strings 35% faster as nested arrays. Through Arrow, both are 25–30% faster.
 - Write lists 18% faster.
-- Write booleans 8 times faster without compression, `float` 40%, strings and small integers 34–36%, and other numbers 20–24%.
+- Write booleans 8 times faster without compression, `float` 35%, strings and small integers 34–36%, numbers with nulls 31%,
+  and other numbers 14–25%.
   Every file has the same bytes as before. Part of this needs several row groups, because each one now starts with what the last one learned.
 
 ## Evidence
 
-- **Tests:** `blood test` runs all 282. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
+- **Tests:** `blood test` runs all 288. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 4,440 corrupted files caused no crash, no hang and no runaway memory use. In `v0.4.0`, 709,600 more damaged copies
@@ -123,23 +130,23 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 
 | Codec | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|---|---|---|---|
-| None | **18** | 60 | 40 | 122 | **39** | 359 | 180 | 334 |
-| Snappy | **77** | 114 | 106 | 173 | **161** | 484 | 360 | 470 |
-| Zstandard | **91** | 144 | 133 | 217 | **310** | 550 | 425 | 642 |
+| None | **18** | 61 | 41 | 122 | **40** | 360 | 181 | 321 |
+| Snappy | **78** | 115 | 106 | 173 | **164** | 485 | 358 | 461 |
+| Zstandard | **93** | 145 | 135 | 217 | **312** | 552 | 425 | 633 |
 
 **On all 18 cores**, with the whole table read into Arrow and written from it:
 
 | Codec | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|---|---|---|---|
-| None | **8.9** | 13.0 | 12.0 | 36.8 | **20** | 361 | 53 | 158 |
-| Snappy | **13.0** | 22.6 | 20.6 | 48.2 | **26** | 495 | 62 | 187 |
-| Zstandard | **13.3** | 25.6 | 20.7 | 59.5 | **41** | 567 | 63 | 229 |
+| None | **6.9** | 13.0 | 11.2 | 36.4 | **12** | 369 | 54 | 157 |
+| Snappy | **10.6** | 22.5 | 19.6 | 48.2 | **20** | 494 | 58 | 187 |
+| Zstandard | **11.6** | 25.9 | 20.5 | 59.6 | **32** | 565 | 61 | 230 |
 
 - **Totals:** bparquet takes at least 25% less time than the fastest of the other three in every cell, and its files are within 2% of the smallest.
   PyArrow writes on one thread whatever you ask for.
-- **Where it's slower:** Zstandard writes of long unique strings (`user`) take 1.2 times as long as in Polars, and
-  1.1 times as long as in PyArrow. A few columns read up to 0.5 ms slower than in the fastest library.
-- **A trade:** Polars writes `price` 3 times faster without compression, because it skips the dictionary. Its column is 2.7 times
+- **Where it's slower:** Zstandard writes of long unique strings (`user`) take 1.3 times as long as in Polars, and
+  1.1 times as long as in PyArrow. A few columns read up to 0.6 ms slower than in the fastest library.
+- **A trade:** Polars writes `price` nearly 4 times faster without compression, because it skips the dictionary. Its column is 2.7 times
   larger.
 - **Lists:** a column of a million integer lists takes 6.5 ms to read as nested arrays and 7.6 as Arrow, against 11.5 in PyArrow.
   `v0.4.0` takes 9.5 and 10.6.
@@ -153,16 +160,16 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 
 | Column | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|---|---|---|---|
-| `id` | 0.7 | 0.8 | 1.9 | 5.3 | 2.3 | 21.7 | 5.2 | 16.6 |
-| `code` | 1.5 | 1.4 | 1.6 | 4.5 | 2.7 | 34.7 | 6.7 | 11.4 |
-| `wide` | 0.7 | 0.8 | 2.0 | 5.3 | 2.3 | 27.9 | 5.0 | 16.4 |
-| `price` | 3.0 | 3.0 | 2.5 | 7.6 | 11.9 | 53.7 | 3.8 | 45.4 |
-| `temp` | 0.7 | 0.7 | 0.9 | 3.8 | 1.3 | 33.0 | 2.1 | 17.6 |
-| `opt` | 1.4 | 8.7 | 3.4 | 17.6 | 4.0 | 46.2 | 90.5 | 45.1 |
-| `flag` | 0.4 | 7.3 | 0.9 | 10.3 | 0.2 | 24.0 | 1.0 | 6.6 |
-| `region` | 3.5 | 21.0 | 5.1 | 18.3 | 6.6 | 58.3 | 28.6 | 53.8 |
-| `user` | 6.0 | 16.7 | 21.8 | 49.2 | 7.9 | 59.3 | 37.2 | 121.1 |
-| **total** | **18** | **60** | **40** | **122** | **39** | **359** | **180** | **334** |
+| `id` | 0.7 | 0.8 | 1.9 | 5.5 | 2.3 | 22.1 | 5.3 | 16.3 |
+| `code` | 1.5 | 1.4 | 1.6 | 4.6 | 2.7 | 34.9 | 6.6 | 11.4 |
+| `wide` | 0.7 | 0.8 | 1.9 | 5.5 | 2.3 | 28.3 | 5.2 | 16.5 |
+| `price` | 3.0 | 3.2 | 3.8 | 7.7 | 12.9 | 53.6 | 3.5 | 45.0 |
+| `temp` | 0.7 | 0.7 | 0.9 | 3.9 | 1.3 | 33.4 | 1.8 | 17.5 |
+| `opt` | 1.5 | 8.8 | 4.7 | 17.8 | 3.7 | 46.6 | 92.4 | 43.4 |
+| `flag` | 0.4 | 7.5 | 0.8 | 10.4 | 0.2 | 24.0 | 1.1 | 6.6 |
+| `region` | 3.6 | 21.0 | 5.3 | 18.5 | 6.6 | 58.7 | 28.3 | 53.3 |
+| `user` | 6.0 | 16.7 | 20.4 | 48.2 | 8.1 | 58.6 | 37.1 | 111.2 |
+| **total** | **18** | **61** | **41** | **122** | **40** | **360** | **181** | **321** |
 
 | Megabytes written | bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|
@@ -181,16 +188,16 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 
 | Column | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|---|---|---|---|
-| `id` | 9.5 | 15.2 | 16.8 | 18.8 | 20.6 | 38.5 | 28.4 | 35.5 |
-| `code` | 1.5 | 1.4 | 1.7 | 4.5 | 2.8 | 34.3 | 6.8 | 11.5 |
-| `wide` | 0.8 | 0.8 | 2.6 | 5.5 | 3.5 | 29.0 | 6.4 | 17.0 |
-| `price` | 4.7 | 4.5 | 5.5 | 9.1 | 15.9 | 56.6 | 37.0 | 48.1 |
-| `temp` | 0.8 | 0.7 | 1.5 | 3.9 | 1.9 | 33.9 | 2.4 | 18.2 |
-| `opt` | 16.0 | 22.3 | 19.6 | 30.9 | 37.0 | 71.9 | 111.6 | 74.2 |
-| `flag` | 0.4 | 7.4 | 0.8 | 10.2 | 0.2 | 24.1 | 1.1 | 6.6 |
-| `region` | 3.5 | 20.7 | 5.0 | 18.6 | 6.7 | 58.7 | 29.3 | 53.4 |
-| `user` | 39.8 | 40.6 | 52.4 | 71.7 | 71.8 | 137.4 | 136.6 | 205.9 |
-| **total** | **77** | **114** | **106** | **173** | **161** | **484** | **360** | **470** |
+| `id` | 9.5 | 15.3 | 16.7 | 18.9 | 21.5 | 39.2 | 29.3 | 35.4 |
+| `code` | 1.5 | 1.4 | 1.7 | 4.6 | 2.9 | 35.0 | 6.7 | 11.5 |
+| `wide` | 0.8 | 0.9 | 2.5 | 5.6 | 3.6 | 29.1 | 6.0 | 17.4 |
+| `price` | 4.8 | 4.6 | 5.3 | 8.9 | 16.9 | 56.7 | 37.2 | 48.4 |
+| `temp` | 0.8 | 0.8 | 1.5 | 4.0 | 1.9 | 33.9 | 1.9 | 18.1 |
+| `opt` | 16.1 | 22.3 | 19.9 | 31.1 | 36.8 | 72.7 | 112.2 | 72.3 |
+| `flag` | 0.4 | 7.6 | 0.9 | 10.5 | 0.2 | 24.1 | 1.1 | 6.6 |
+| `region` | 3.6 | 21.0 | 5.2 | 18.4 | 6.8 | 58.5 | 29.0 | 53.3 |
+| `user` | 40.2 | 40.8 | 52.0 | 70.6 | 72.9 | 136.2 | 134.8 | 197.6 |
+| **total** | **78** | **115** | **106** | **173** | **164** | **485** | **358** | **461** |
 
 | Megabytes written | bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|
@@ -209,16 +216,16 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 
 | Column | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|---|---|---|---|
-| `id` | 16.7 | 16.9 | 22.6 | 25.1 | 39.9 | 52.3 | 42.1 | 49.1 |
-| `code` | 1.5 | 1.4 | 2.0 | 4.5 | 3.1 | 36.0 | 7.0 | 12.3 |
-| `wide` | 1.4 | 1.5 | 3.5 | 5.8 | 4.9 | 31.9 | 8.6 | 20.9 |
-| `price` | 5.1 | 5.4 | 5.9 | 10.3 | 20.1 | 60.6 | 61.5 | 55.1 |
-| `temp` | 10.5 | 10.2 | 10.5 | 13.3 | 2.3 | 46.3 | 14.3 | 31.2 |
-| `opt` | 20.9 | 33.7 | 35.1 | 47.6 | 74.1 | 96.6 | 131.4 | 115.1 |
-| `flag` | 0.9 | 7.8 | 1.4 | 10.9 | 0.3 | 25.1 | 1.3 | 6.9 |
-| `region` | 3.5 | 21.0 | 5.1 | 18.2 | 7.0 | 59.5 | 29.3 | 55.5 |
-| `user` | 30.8 | 46.2 | 47.4 | 80.8 | 158.1 | 141.7 | 129.0 | 295.7 |
-| **total** | **91** | **144** | **133** | **217** | **310** | **550** | **425** | **642** |
+| `id` | 16.9 | 17.0 | 23.4 | 25.1 | 40.1 | 52.7 | 43.5 | 49.0 |
+| `code` | 1.5 | 1.4 | 2.1 | 4.5 | 3.1 | 36.4 | 7.1 | 12.2 |
+| `wide` | 1.4 | 1.5 | 3.3 | 5.8 | 5.0 | 32.2 | 9.0 | 20.7 |
+| `price` | 5.2 | 5.5 | 6.8 | 10.5 | 20.9 | 61.0 | 61.7 | 54.8 |
+| `temp` | 10.9 | 10.3 | 10.8 | 13.4 | 2.4 | 46.8 | 14.5 | 31.1 |
+| `opt` | 21.2 | 34.0 | 34.7 | 47.7 | 73.9 | 97.1 | 132.3 | 112.8 |
+| `flag` | 0.9 | 7.7 | 1.4 | 10.9 | 0.3 | 25.3 | 1.3 | 6.9 |
+| `region` | 3.5 | 20.8 | 5.1 | 18.5 | 7.0 | 59.3 | 29.6 | 54.8 |
+| `user` | 31.0 | 46.6 | 47.2 | 80.0 | 158.9 | 140.7 | 125.5 | 290.3 |
+| **total** | **93** | **145** | **135** | **217** | **312** | **552** | **425** | **633** |
 
 | Megabytes written | bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|
