@@ -3,5 +3,5 @@ Package {
     name: "threads_bench"
     src: "."
     entry: "threads_bench.main"
-    deps: [Dep { name: "parquet" }, Dep { name: "parquet.arrow" }, Dep { name: "arrow" }]
+    deps: [Dep { name: "parquet", caps: [.Scheduler] }, Dep { name: "parquet.arrow", caps: [.Scheduler] }, Dep { name: "arrow" }]
 }

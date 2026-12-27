@@ -3,5 +3,5 @@ Package {
     name: "query_bench"
     src: "."
     entry: "query_bench.main"
-    deps: [Dep { name: "parquet" }]
+    deps: [Dep { name: "parquet", caps: [.Scheduler] }]
 }

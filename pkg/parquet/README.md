@@ -8,9 +8,9 @@ feature of the format with the tests that cover it.
 
 | Package | What it does | Capabilities |
 |---|---|---|
-| `parquet` | Reading and writing, over bytes or a function that fetches byte ranges | none |
-| `parquet.io` | Files on disk, read by position and written one row group at a time | `.Fs` |
-| `parquet.arrow` | Conversion to and from `arrow` record batches | none |
+| `parquet` | Reading and writing, over bytes or a function that fetches byte ranges | `.Scheduler` |
+| `parquet.io` | Files on disk, read by position and written one row group at a time | `.Fs`, `.Scheduler` |
+| `parquet.arrow` | Conversion to and from `arrow` record batches | `.Scheduler` |
 
 The encryption is built on Blood's cryptography, which **hasn't been audited**. Don't rely on it to protect
 real data.
@@ -139,7 +139,7 @@ fn recompress(file: [u8]) -> Vec<u8> needs { std.tasks.Tasks } fails { parquet.E
 ```
 
 Your program chooses the threads with `provide { std.tasks.Tasks = std.tasks.PoolTasks }`. If its package lists `caps`, include
-`.Scheduler`. Results come back in the order you asked for, and files hold the same bytes as when written on one thread. Everything a call reads or
+`.Scheduler`, and grant it to these packages: `Dep { name: "parquet", caps: [.Scheduler] }`. Results come back in the order you asked for, and files hold the same bytes as when written on one thread. Everything a call reads or
 writes is in memory at once, so pass a few row groups at a time for a large file. Encrypted files are written on one thread, because their
 nonces come from a counter. `parquet.io` has `read_columns`, `read_tables` and `write_row_groups` for files on disk.
 

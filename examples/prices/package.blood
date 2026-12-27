@@ -3,6 +3,6 @@ Package {
     name: "prices"
     src: "."
     entry: "prices.main"
-    caps: [.Fs, .Stdio]
-    deps: [Dep { name: "parquet" }, Dep { name: "parquet.io", caps: [.Fs] }]
+    caps: [.Fs, .Scheduler, .Stdio]
+    deps: [Dep { name: "parquet", caps: [.Scheduler] }, Dep { name: "parquet.io", caps: [.Fs, .Scheduler] }]
 }

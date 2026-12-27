@@ -7,7 +7,7 @@ Blood's own `parquet` package reads flat files with a few types and encodings. T
 package to the whole format, and works today with the released `v0.0.25` compiler. It's meant to be merged
 into Blood: see [For Blood's maintainers](#for-bloods-maintainers).
 
-**Status:** early · zero `unsafe` · zero FFI · `parquet` itself needs no capabilities
+**Status:** early · zero `unsafe` · zero FFI · `parquet` itself needs only `Scheduler`, for its multi-core functions
 
 ## What it adds
 
@@ -57,9 +57,9 @@ the data is identical.
 ## Use it in your project
 
 ```sh
-blood pkg add github:RyanCallahan312/bparquet@v0.4.0 --path pkg/parquet
-blood pkg add github:RyanCallahan312/bparquet@v0.4.0 --path pkg/parquet/io --name parquet.io --caps Fs
-blood pkg add github:RyanCallahan312/bparquet@v0.4.0 --path pkg/parquet/arrow --name parquet.arrow
+blood pkg add github:RyanCallahan312/bparquet@v0.5.0 --path pkg/parquet --caps Scheduler
+blood pkg add github:RyanCallahan312/bparquet@v0.5.0 --path pkg/parquet/io --name parquet.io --caps Fs --caps Scheduler
+blood pkg add github:RyanCallahan312/bparquet@v0.5.0 --path pkg/parquet/arrow --name parquet.arrow --caps Scheduler
 ```
 
 The core package works on bytes. Add `parquet.io` for the file example below, or `parquet.arrow` for Arrow batches.
@@ -87,25 +87,15 @@ fn prices_in(path: str, name: str) -> Vec<f64> needs { std.sys.Fs } fails { std.
 `parquet`, `arrow` and `brotli` keep the names they have in Blood, so a project can't use these versions and
 Blood's own at the same time.
 
-**Known problem:** programs that use these packages build and run, but `blood check` in your project refuses the multi-core
-functions, because they take `std.tasks.Tasks` and the packages don't declare the `Scheduler` capability.
+### What's new in v0.5.0
 
-### What's new in v0.4.0
-
-- Read and write on every core. `read_batches`, `write_batches`, `read_tables`, `read_columns` and `write_row_groups` give the
-  same results as the calls they stand in for. See [Using every core](pkg/parquet/README.md#using-every-core).
-- Convert columns to Arrow 3 times faster and from Arrow 14 times faster. Prepare nested lists for writing 5 times faster.
-- Write strings and columns with nulls 17–24% faster on one thread, and batches of 65,536 rows 9 times faster.
-- Read nearly unique strings as codes 21% faster.
-
-Code written for `v0.3.0` needs no changes.
-
-Changes on `main` since `v0.4.0`:
+**To move from `v0.4.0`,** grant `Scheduler` to each of these packages, as the commands above do. If your own package lists `caps`, it needs
+`.Scheduler` too. `v0.4.0` didn't declare that its multi-core functions need it, so `blood check` refused them in your project.
 
 **The workspace now uses Blood 0.0.25.** `arrow` has the changes made to it in Blood since then: `Int64Builder` and the nine other builders for
 numbers are now `PrimitiveBuilder<i64>` and so on, and a required field inside a struct or list can be null where its parent is null.
 
-Reading into Arrow and writing from it take less time, CPU and memory. For 4 million rows of nine columns, from `v0.4.0` to `main`:
+Reading into Arrow and writing from it take less time, CPU and memory. For 4 million rows of nine columns, from `v0.4.0` to `v0.5.0`:
 
 | | Codec | Wall time, ms | CPU time, ms | Peak memory, MB |
 |---|---|---|---|---|
@@ -138,9 +128,22 @@ And without Arrow, on one thread:
   and other numbers 18–26%.
   Every file has the same bytes as before. Part of this needs several row groups, because each one now starts with what the last one learned.
 
+Brotli pages now come from the encoder that Blood added on its `dev` branch, with changes that cut its time by 39%. Against the encoder in
+`v0.4.0`, files are 0.3% smaller and take about 10% longer to write.
+
+### What's new in v0.4.0
+
+- Read and write on every core. `read_batches`, `write_batches`, `read_tables`, `read_columns` and `write_row_groups` give the
+  same results as the calls they stand in for. See [Using every core](pkg/parquet/README.md#using-every-core).
+- Convert columns to Arrow 3 times faster and from Arrow 14 times faster. Prepare nested lists for writing 5 times faster.
+- Write strings and columns with nulls 17–24% faster on one thread, and batches of 65,536 rows 9 times faster.
+- Read nearly unique strings as codes 21% faster.
+
+Code written for `v0.3.0` needs no changes.
+
 ## Evidence
 
-- **Tests:** `blood test` runs all 303. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
+- **Tests:** `blood test` runs all 325. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 4,440 corrupted files caused no crash, no hang and no runaway memory use. In `v0.4.0`, 709,600 more damaged copies
@@ -270,7 +273,7 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 
 </details>
 
-Each figure is the fastest of 16 runs, with the libraries taking turns. Other programs were using the machine. Versions: bparquet `main` after `v0.4.0`, Blood
+Each figure is the fastest of 16 runs, with the libraries taking turns. Other programs were using the machine. Versions: bparquet `v0.5.0`, Blood
 0.0.24 (0.0.25 takes the same time, within 2%), PyArrow 27.0.0, Polars 2.2.0 and DuckDB 2.0.1, on 2026-12-26 and 27.
 
 The comparison isn't exact. bparquet and PyArrow write page indexes, checksums and pages of at most 20,000 rows, while Polars and DuckDB use
@@ -321,22 +324,22 @@ Use `read_column` for that case.
 
 The folders match those in `anomalyco/blood`, and the history is meant to be read in order. The
 [first commit](https://github.com/RyanCallahan312/bparquet/commit/67a73787adf64047ed261168f0971b79dfb80299) is `parquet`, `arrow` and `brotli` exactly as
-they are in `v0.0.23`, so [everything after it](https://github.com/RyanCallahan312/bparquet/compare/67a73787adf64047ed261168f0971b79dfb80299...main) is
-what's new:
+they are in `v0.0.23`. [Everything after it](https://github.com/RyanCallahan312/bparquet/compare/67a73787adf64047ed261168f0971b79dfb80299...main) also includes
+what Blood itself has changed in them since. What's new here:
 
 | Package | Change |
 |---|---|
 | `pkg/parquet` | The rest of the format. Existing query function signatures are preserved. |
 | `pkg/parquet/io`, `pkg/parquet/arrow` | New: files on disk, and Arrow record batches |
 | `pkg/arrow` | Half floats, intervals, maps, and 32-, 64- and 256-bit decimals |
-| `pkg/brotli` | An encoder |
+| `pkg/brotli` | Blood's `dev` branch has an encoder now. This one takes 39% less time on Parquet columns. |
 | `pkg/lzo` | New: LZO1X blocks |
 | `pkg/aes` | Only needed outside Blood, and not meant to be merged |
 | `apps/bparquet` | The command-line tool |
 
 For review, start with the [index of all 15 stacked PRs](https://github.com/RyanCallahan312/blood/pull/2) on the fork. The
-[full diff](https://github.com/RyanCallahan312/blood/compare/c540c80f35e255206258114eeb63878662317dfc...cbb30fd4e619d179c930a79b0c874063b6a3dbf8) is based on Blood's
-`dev` at `c540c80f3` and uses AES-192 and AES-CTR in `std.crypto` in place of the standalone `pkg/aes`.
+[full diff](https://github.com/RyanCallahan312/blood/compare/124aa94e62a9650360910a1ba82da0140fd42626...3e4370a4444aaa33008ba7427db384a520a08654) is based on Blood's
+`dev` at `124aa94e6` and uses AES-192 and AES-CTR in `std.crypto` in place of the standalone `pkg/aes`.
 
 AI assistance: Claude Code and GPT-6.3 Astra.
 
