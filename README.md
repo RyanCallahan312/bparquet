@@ -338,7 +338,7 @@ what Blood itself has changed in them since. What's new here:
 | `apps/bparquet` | The command-line tool |
 
 For review, start with the [index of all 15 stacked PRs](https://github.com/RyanCallahan312/blood/pull/2) on the fork. The
-[full diff](https://github.com/RyanCallahan312/blood/compare/124aa94e62a9650360910a1ba82da0140fd42626...3e4370a4444aaa33008ba7427db384a520a08654) is based on Blood's
+[full diff](https://github.com/RyanCallahan312/blood/compare/dev...parquet-complete) is based on Blood's
 `dev` at `124aa94e6` and uses AES-192 and AES-CTR in `std.crypto` in place of the standalone `pkg/aes`.
 
 AI assistance: Claude Code and GPT-6.3 Astra.
