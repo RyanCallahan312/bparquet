@@ -99,11 +99,11 @@ Code written for `v0.3.0` needs no changes.
 
 Changes on `main` since `v0.4.0`:
 
-- On every core, read into Arrow 48% faster without compression, 29% with Snappy and 26% with Zstandard. Columns are now
+- On every core, read into Arrow 52% faster without compression, and 33% with Snappy or Zstandard. Columns are now
   decoded in Arrow's layout, so most of them don't have to be converted.
-- On every core, write from Arrow 45% faster without compression, 35% with Snappy and 22% with Zstandard. Threads now share the
+- On every core, write from Arrow 42% faster without compression, 37% with Snappy and 26% with Zstandard. Threads now share the
   work inside a column too.
-- On one thread, read into Arrow 47% faster and write from it 35% faster without compression.
+- On one thread, read into Arrow 49% faster and write from it 35% faster without compression.
 
 And without Arrow, on one thread:
 
@@ -116,7 +116,7 @@ And without Arrow, on one thread:
 
 ## Evidence
 
-- **Tests:** `blood test` runs all 296. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
+- **Tests:** `blood test` runs all 300. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 4,440 corrupted files caused no crash, no hang and no runaway memory use. In `v0.4.0`, 709,600 more damaged copies
@@ -140,9 +140,9 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 
 | Codec | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|---|---|---|---|
-| None | **4.7** | 13.4 | 12.4 | 38.2 | **12** | 367 | 55 | 161 |
-| Snappy | **8.8** | 22.9 | 20.8 | 49.7 | **19** | 495 | 61 | 194 |
-| Zstandard | **9.4** | 26.1 | 21.3 | 61.1 | **32** | 564 | 65 | 235 |
+| None | **4.8** | 12.8 | 11.9 | 37.7 | **12** | 376 | 57 | 163 |
+| Snappy | **8.6** | 23.2 | 20.7 | 49.3 | **19** | 508 | 63 | 196 |
+| Zstandard | **9.5** | 27.4 | 20.6 | 60.0 | **34** | 567 | 65 | 235 |
 
 - **Totals:** bparquet takes at least 25% less time than the fastest of the other three in every cell, and its files are within 2% of the smallest.
   PyArrow writes on one thread whatever you ask for.
@@ -247,7 +247,7 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 </details>
 
 Each figure is the fastest of 16 runs, with the libraries taking turns. Other programs were using the machine. Versions: bparquet `main` after `v0.4.0`, Blood
-0.0.24, PyArrow 27.0.0, Polars 2.2.0 and DuckDB 2.0.1, on 2026-12-26.
+0.0.24, PyArrow 27.0.0, Polars 2.2.0 and DuckDB 2.0.1, on 2026-12-26 and 27.
 
 The comparison isn't exact. bparquet and PyArrow write page indexes, checksums and pages of at most 20,000 rows, while Polars and DuckDB use
 their defaults apart from the codec, its level in Polars (Zstandard 1) and the row group size. DuckDB reads and writes real files, and the others use memory. On one
