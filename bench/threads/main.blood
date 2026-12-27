@@ -1,0 +1,68 @@
+/// Times a whole table between Parquet and Arrow: `threads_bench FILE CODEC RUNS`. Each line is a task and the
+/// microseconds of its fastest run.
+namespace threads_bench
+
+priv const TASKS: [str; 4] = ["read_one", "read_all", "write_one", "write_all"]
+
+priv fn codec_named(name: str) -> parquet.CompressionCodec {
+    match name {
+        "snappy" => .Snappy,
+        "zstd" => .Zstd,
+        _ => .Uncompressed,
+    }
+}
+
+priv fn time_all(file: [u8], codec: parquet.CompressionCodec, runs: u64) -> [u64; 4] needs { std.sys.Clock, std.tasks.Tasks } fails { parquet.Error } {
+    let meta = parquet.read_metadata(file, parquet.Limits.default())?
+    let groups: Vec<u64> = [g for g in 0..meta.row_groups.len()]
+    let convert = parquet.arrow.ConvertOptions {}
+    let options = parquet.WriteOptions { column: parquet.ColumnOptions { codec } }
+    let low: [u64; 4] = [std.u64.MAX; 4]
+    let batches: Vec<arrow.RecordBatch> = []
+    for _ in 0..runs {
+        batches.clear()
+        let one = std.time.Timer.start()
+        for g in groups { batches.push(parquet.arrow.read_batch(file, meta, g, [], parquet.ReadOptions {}, convert)?) }
+        low[0] = std.num.min(low[0], one.elapsed_ns() / 1000)
+        let all = std.time.Timer.start()
+        let same = parquet.arrow.read_batches(file, meta, groups, [], parquet.ReadOptions {}, convert)?
+        low[1] = std.num.min(low[1], all.elapsed_ns() / 1000)
+        if same.len() != batches.len() { fail .InvalidPage }
+    }
+    if batches.is_empty() { return low }
+    for _ in 0..runs {
+        let one = std.time.Timer.start()
+        let w = parquet.arrow.new_writer(batches[0].schema(), options.clone())?
+        for b in batches {
+            parquet.arrow.write_batch(mut w, b)?
+            w.flush()?
+        }
+        let (want, _) = parquet.FileWriter.finish(move w)?
+        low[2] = std.num.min(low[2], one.elapsed_ns() / 1000)
+        let all = std.time.Timer.start()
+        let p = parquet.arrow.new_writer(batches[0].schema(), options.clone())?
+        parquet.arrow.write_batches(mut p, batches)?
+        let (got, _) = parquet.FileWriter.finish(move p)?
+        low[3] = std.num.min(low[3], all.elapsed_ns() / 1000)
+        if got != want { fail .InvalidPage }
+    }
+    low
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let args = std.os.args()
+    if args.len() != 3 { return 2 }
+    let file = std.sys.Fs.read(args[0]) catch { std.sys.IoError { .. } => return 1, }
+    let runs: u64 = std.text.parse_u64(args[2]) ?? 5
+    let low = match provide { std.tasks.Tasks = std.tasks.PoolTasks } { try time_all(file, codec_named(args[1]), runs) } {
+        .Ok(times) => times,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("threads_bench: ${e}")
+            return 1
+        },
+    }
+    let out: str = ""
+    for k in 0..TASKS.len() { out.push("${TASKS[k]} ${low[k]}\n") }
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => return 1, }
+    0
+}

@@ -1,0 +1,7 @@
+/// `threads_bench`: time whole tables on one thread and on all of them.
+Package {
+    name: "threads_bench"
+    src: "."
+    entry: "threads_bench.main"
+    deps: [Dep { name: "parquet" }, Dep { name: "parquet.arrow" }, Dep { name: "arrow" }]
+}

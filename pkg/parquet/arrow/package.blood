@@ -2,6 +2,6 @@
 Package {
     name: "parquet.arrow"
     caps: []
-    test_caps: [.Fs]
+    test_caps: [.Scheduler, .Fs]
     deps: [Dep { name: "parquet" }, Dep { name: "arrow" }]
 }

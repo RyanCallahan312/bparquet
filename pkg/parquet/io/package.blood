@@ -2,6 +2,6 @@
 Package {
     name: "parquet.io"
     caps: [.Fs]
-    test_caps: [.Env]
+    test_caps: [.Scheduler, .Env]
     deps: [Dep { name: "parquet" }]
 }
