@@ -4,7 +4,7 @@ A complete [Apache Parquet](https://parquet.apache.org) reader and writer in pur
 [Blood](https://github.com/anomalyco/blood), and a command-line tool built on it.
 
 Blood's own `parquet` package reads flat files with a few types and encodings. This repository extends that
-package to the whole format, and works today with the released `v0.0.24` compiler. It's meant to be merged
+package to the whole format, and works today with the released `v0.0.25` compiler. It's meant to be merged
 into Blood: see [For Blood's maintainers](#for-bloods-maintainers).
 
 **Status:** early · zero `unsafe` · zero FFI · `parquet` itself needs no capabilities
@@ -12,10 +12,10 @@ into Blood: see [For Blood's maintainers](#for-bloods-maintainers).
 ## What it adds
 
 The first two columns come from the "Supported vs Missing" table in the
-[README of Blood's `parquet`](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/parquet/README.md). The package's code is
-the same in `v0.0.23` and `v0.0.24`.
+[README of Blood's `parquet`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/parquet/README.md). The package's code is
+the same in `v0.0.23`, `v0.0.24` and `v0.0.25`.
 
-| Area | Blood `v0.0.24` | Missing there | Here |
+| Area | Blood `v0.0.25` | Missing there | Here |
 |---|---|---|---|
 | Direction | Reads byte slices | Writer, file I/O | Both, plus reading by byte range |
 | Nesting | Flat columns | Structs, lists, maps | Yes |
@@ -36,7 +36,7 @@ checksums are wrong on purpose, and one with a column over the default 4 GiB lim
 
 ## Try it
 
-You need [Blood](https://github.com/anomalyco/blood#get-started) 0.0.24 and Clang 16 or newer.
+You need [Blood](https://github.com/anomalyco/blood#get-started) 0.0.25 and Clang 16 or newer.
 
 ```sh
 git clone https://github.com/RyanCallahan312/bparquet && cd bparquet
@@ -87,6 +87,9 @@ fn prices_in(path: str, name: str) -> Vec<f64> needs { std.sys.Fs } fails { std.
 `parquet`, `arrow` and `brotli` keep the names they have in Blood, so a project can't use these versions and
 Blood's own at the same time.
 
+**Known problem:** programs that use these packages build and run, but `blood check` in your project refuses the multi-core
+functions, because they take `std.tasks.Tasks` and the packages don't declare the `Scheduler` capability.
+
 ### What's new in v0.4.0
 
 - Read and write on every core. `read_batches`, `write_batches`, `read_tables`, `read_columns` and `write_row_groups` give the
@@ -98,6 +101,9 @@ Blood's own at the same time.
 Code written for `v0.3.0` needs no changes.
 
 Changes on `main` since `v0.4.0`:
+
+**The workspace now uses Blood 0.0.25.** `arrow` has the changes made to it in Blood since then: `Int64Builder` and the nine other builders for
+numbers are now `PrimitiveBuilder<i64>` and so on, and a required field inside a struct or list can be null where its parent is null.
 
 Reading into Arrow and writing from it take less time, CPU and memory. For 4 million rows of nine columns, from `v0.4.0` to `main`:
 
@@ -134,7 +140,7 @@ And without Arrow, on one thread:
 
 ## Evidence
 
-- **Tests:** `blood test` runs all 300. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
+- **Tests:** `blood test` runs all 303. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 4,440 corrupted files caused no crash, no hang and no runaway memory use. In `v0.4.0`, 709,600 more damaged copies
@@ -265,7 +271,7 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 </details>
 
 Each figure is the fastest of 16 runs, with the libraries taking turns. Other programs were using the machine. Versions: bparquet `main` after `v0.4.0`, Blood
-0.0.24, PyArrow 27.0.0, Polars 2.2.0 and DuckDB 2.0.1, on 2026-12-26 and 27.
+0.0.24 (0.0.25 takes the same time, within 2%), PyArrow 27.0.0, Polars 2.2.0 and DuckDB 2.0.1, on 2026-12-26 and 27.
 
 The comparison isn't exact. bparquet and PyArrow write page indexes, checksums and pages of at most 20,000 rows, while Polars and DuckDB use
 their defaults apart from the codec, its level in Polars (Zstandard 1) and the row group size. DuckDB reads and writes real files, and the others use memory. On one

@@ -1,5 +1,5 @@
 /// `bparquet` and the packages it's built from. The folders match those in anomalyco/blood.
 Workspace {
     members: ["apps/*", "bench/query", "bench/threads", "examples/*", "pkg/**"]
-    toolchain: "0.0.24"
+    toolchain: "0.0.25"
 }

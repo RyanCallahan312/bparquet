@@ -108,7 +108,7 @@ test "INT96 timestamps use the unit asked for" {
 }
 
 test "seconds, intervals and dictionaries of numbers are stored" {
-    let seconds = arrow.Int64Builder.new()
+    let seconds = arrow.PrimitiveBuilder.new<i64>()
     for x in [-5i64, 0, 7] { seconds.append(x) }
     let b = round_trip(one_column(seconds.finish_as(.Timestamp { unit: .Second, timezone: .None })?)?)?
     let .Primitive(p) = b.column(0) else { fail parquet.Error.InvalidLevels }
@@ -122,7 +122,7 @@ test "seconds, intervals and dictionaries of numbers are stored" {
     assert same_rows(batch, round_trip(batch)?)?
     assert round_trip(batch)?.schema() == batch.schema()
 
-    let keys = arrow.Int8Builder.with_capacity(3)
+    let keys = arrow.PrimitiveBuilder.with_capacity<i8>(3)
     keys.append(1)
     keys.append_null()
     keys.append(1)
