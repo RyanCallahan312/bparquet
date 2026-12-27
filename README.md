@@ -118,8 +118,8 @@ Reading into Arrow and writing from it take less time, CPU and memory. For 4 mil
 
 Each task ran in a process of its own, with the versions taking turns for five rounds, on 2026-12-27. Wall time is the fastest run, and the
 rest are medians. CPU time adds up all threads. Memory is that of the whole process, with the Parquet file in it and, for writes, the
-table to write. The first run in a new process takes longer. Times under [Benchmarks](#benchmarks) are higher because that
-program runs every task in one process.
+table to write. The first run in a new process takes longer. [Benchmarks](#benchmarks) measures in other ways: its all-core program
+runs every task in one process, and its one-thread times add up columns read or written one by one.
 
 Most columns are now decoded in Arrow's layout, so they don't have to be converted, and threads share the work inside a column too.
 
