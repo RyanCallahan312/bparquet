@@ -99,11 +99,29 @@ Code written for `v0.3.0` needs no changes.
 
 Changes on `main` since `v0.4.0`:
 
-- On every core, read into Arrow 52% faster without compression, and 33% with Snappy or Zstandard. Columns are now
-  decoded in Arrow's layout, so most of them don't have to be converted.
-- On every core, write from Arrow 42% faster without compression, 37% with Snappy and 26% with Zstandard. Threads now share the
-  work inside a column too.
-- On one thread, read into Arrow 49% faster and write from it 35% faster without compression.
+Reading into Arrow and writing from it take less time, CPU and memory. For 4 million rows of nine columns, from `v0.4.0` to `main`:
+
+| | Codec | Wall time, ms | CPU time, ms | Peak memory, MB |
+|---|---|---|---|---|
+| Read, one thread | None | 37.6 → 19.9 (-47%) | 40 → 21 (-47%) | 593 → 496 (-16%) |
+| | Snappy | 94.6 → 76.8 (-19%) | 100 → 81 (-19%) | 529 → 433 (-18%) |
+| | Zstandard | 109.2 → 91.7 (-16%) | 115 → 97 (-16%) | 493 → 397 (-19%) |
+| Read, all 18 cores | None | 8.0 → 3.5 (-57%) | 122 → 50 (-59%) | 742 → 521 (-30%) |
+| | Snappy | 10.6 → 6.9 (-34%) | 160 → 103 (-35%) | 789 → 564 (-28%) |
+| | Zstandard | 11.8 → 7.7 (-35%) | 187 → 131 (-30%) | 689 → 519 (-25%) |
+| Write, one thread | None | 71.1 → 47.7 (-33%) | 75 → 50 (-33%) | 1,113 → 859 (-23%) |
+| | Snappy | 187.6 → 168.0 (-10%) | 198 → 175 (-12%) | 1,071 → 930 (-13%) |
+| | Zstandard | 336.6 → 316.1 (-6%) | 347 → 328 (-5%) | 950 → 824 (-13%) |
+| Write, all 18 cores | None | 19.2 → 11.0 (-43%) | 219 → 171 (-22%) | 1,490 → 1,218 (-18%) |
+| | Snappy | 24.1 → 17.9 (-26%) | 369 → 294 (-20%) | 1,398 → 1,044 (-25%) |
+| | Zstandard | 36.6 → 30.9 (-15%) | 605 → 530 (-12%) | 1,297 → 962 (-26%) |
+
+Each task ran in a process of its own, with the versions taking turns for five rounds, on 2026-12-27. Wall time is the fastest run, and the
+rest are medians. CPU time adds up all threads. Memory is that of the whole process, with the Parquet file in it and, for writes, the
+table to write. The first run in a new process takes longer. Times under [Benchmarks](#benchmarks) are higher because that
+program runs every task in one process.
+
+Most columns are now decoded in Arrow's layout, so they don't have to be converted, and threads share the work inside a column too.
 
 And without Arrow, on one thread:
 
