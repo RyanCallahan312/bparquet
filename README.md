@@ -99,7 +99,7 @@ Code written for `v0.3.0` needs no changes.
 
 ## Evidence
 
-- **Tests:** `blood test` runs all 269. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
+- **Tests:** `blood test` runs all 270. They have passed on macOS arm64, Linux x86-64 and Linux arm64. They decode `parquet-testing` files and compare them with recorded values.
 - **Other readers:** files written here were read back by PyArrow 27.0.0 and DuckDB 2.0.1.
   [CONFORMANCE.md](pkg/parquet/CONFORMANCE.md#checks-against-other-readers) has the counts and every difference.
 - **Damaged files:** 4,440 corrupted files caused no crash, no hang and no runaway memory use. In `v0.4.0`, 709,600 more damaged copies
@@ -288,10 +288,9 @@ what's new:
 | `pkg/aes` | Only needed outside Blood, and not meant to be merged |
 | `apps/bparquet` | The command-line tool |
 
-For review, start with the [two-file DuckDB fix](https://github.com/RyanCallahan312/blood/pull/3) or the
-[index of all 15 stacked PRs](https://github.com/RyanCallahan312/blood/pull/2) on the fork. The
-[full diff](https://github.com/RyanCallahan312/blood/compare/3933fa0983e784924c031f257abf0c252341f927...8eb2b6587258702ca24d6566105bd6e112889fac) is based on Blood's
-`dev` at `3933fa098` and uses AES-192 and AES-CTR in `std.crypto` in place of the standalone `pkg/aes`.
+For review, start with the [index of all 15 stacked PRs](https://github.com/RyanCallahan312/blood/pull/2) on the fork. The
+[full diff](https://github.com/RyanCallahan312/blood/compare/c540c80f35e255206258114eeb63878662317dfc...fd2201f0cf3009f26857af3a5ae6a22017ac3aa3) is based on Blood's
+`dev` at `c540c80f3` and uses AES-192 and AES-CTR in `std.crypto` in place of the standalone `pkg/aes`.
 
 AI assistance: Claude Code and GPT-6.3 Astra.
 

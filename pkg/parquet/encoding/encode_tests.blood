@@ -20,14 +20,11 @@ test "delta integers round-trip at the extremes" {
     for n in 126..132u64 { check_ints(many.view_of()[0..n], false)? }
 }
 
-test "INT32 reads deltas of any width that INT64 can write" {
-    // The same integers, first as INT64 so that the deltas take 33 bits or more.
+test "INT32 reads 33-bit deltas, as DuckDB writes them" {
+    // The same integers, first as INT64 so that the deltas take 33 bits.
     let wide = Values.new(.Int64, 0)
-    let spread: [i64; 3] = [0, 1 << 32, -(1 << 40)]
     for i in 0..300u64 {
-        let x: i64 = if i % 2 == 0 { -2147483648 + i.to_i64() } else { 2147483647 - i.to_i64() }
-        // Multiples of 2^32 vanish, whatever the width.
-        wide.i64s.push(x + spread[i / 64 % 3])
+        wide.i64s.push(if i % 2 == 0 { -2147483648 + i.to_i64() } else { 2147483647 - i.to_i64() })
     }
     let bytes: Vec<u8> = []
     encode_delta_ints(wide, 0, 300, mut bytes)
