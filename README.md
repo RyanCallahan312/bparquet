@@ -103,7 +103,7 @@ Changes on `main` since `v0.4.0`:
   decoded in Arrow's layout, so most of them don't have to be converted.
 - On every core, write from Arrow 45% faster without compression, 35% with Snappy and 22% with Zstandard. Threads now share the
   work inside a column too.
-- On one thread, read into Arrow 43% faster and write from it 35% faster without compression.
+- On one thread, read into Arrow 47% faster and write from it 35% faster without compression.
 
 And without Arrow, on one thread:
 
@@ -140,14 +140,16 @@ Milliseconds to read or write 4 million rows of nine columns on an Apple M5 Pro.
 
 | Codec | Read: bparquet | PyArrow | Polars | DuckDB | Write: bparquet | PyArrow | Polars | DuckDB |
 |---|---|---|---|---|---|---|---|---|
-| None | **5.1** | 13.1 | 12.6 | 39.1 | **12** | 387 | 59 | 169 |
-| Snappy | **9.2** | 22.6 | 21.3 | 49.0 | **20** | 515 | 63 | 196 |
-| Zstandard | **10.2** | 26.6 | 20.8 | 63.5 | **33** | 582 | 70 | 249 |
+| None | **4.7** | 13.4 | 12.4 | 38.2 | **12** | 367 | 55 | 161 |
+| Snappy | **8.8** | 22.9 | 20.8 | 49.7 | **19** | 495 | 61 | 194 |
+| Zstandard | **9.4** | 26.1 | 21.3 | 61.1 | **32** | 564 | 65 | 235 |
 
 - **Totals:** bparquet takes at least 25% less time than the fastest of the other three in every cell, and its files are within 2% of the smallest.
   PyArrow writes on one thread whatever you ask for.
 - **Where it's slower:** Zstandard writes of long unique strings (`user`) take 1.3 times as long as in Polars, and
-  1.1 times as long as in PyArrow. A few columns read up to 0.3 ms slower than in the fastest library.
+  1.1 times as long as in PyArrow. [A change to Blood's own encoder](https://github.com/RyanCallahan312/blood/pull/21) cuts them
+  from 158 ms to 110, below both, and makes that column 15% smaller. It reaches this package once Blood takes it, so the
+  tables don't include it. A few columns read up to 0.3 ms slower than in the fastest library.
 - **A trade:** Polars writes `price` nearly 4 times faster without compression, because it skips the dictionary. Its column is 2.7 times
   larger.
 - **Lists:** a column of a million integer lists takes 6.4 ms to read as nested arrays and 6.3 as Arrow, against 11.5 in PyArrow.
