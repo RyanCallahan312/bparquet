@@ -97,7 +97,8 @@ Blood's own at the same time.
 
 Code written for `v0.3.0` needs no changes.
 
-Since `v0.4.0`, `main` also reads nested lists 30% faster and nullable strings 34% faster as nested arrays or Arrow.
+Since `v0.4.0`, `main` also reads lists 30% faster and nullable strings 34% faster as nested arrays. Through Arrow, both
+are about 25% faster.
 
 ## Evidence
 
